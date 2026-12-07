@@ -1,0 +1,124 @@
+# yt-triage
+
+A self-hosted app that watches your YouTube subscriptions and playlists so you don't have to. New videos are
+triaged into **watch** (worth seeing), **summary** (reading is enough) or **skip**. Summaries include key points with
+timestamps, useful links from the description and what the top comments add. Web UI at http://127.0.0.1:8792.
+
+| Data | How | Needs |
+|---|---|---|
+| New subscription videos | channel RSS feeds (no quota) | nothing |
+| Subscription list | Google Takeout `subscriptions.csv`, OPML, or add channels one by one | nothing |
+| Exact length, stats, top comments | YouTube Data API v3 | `YOUTUBE_API_KEY` (free, 10,000 units/day) |
+| Metadata without an API key | yt-dlp (a few seconds per video) | nothing |
+| Watch Later, private playlists | yt-dlp with your browser cookies | `data/cookies.txt` |
+| Transcripts (for summaries only) | youtube-transcript-api | home IP (cloud IPs get blocked) |
+| Triage, summaries, plans, chat | Claude API, or any OpenAI-compatible endpoint (Ollama...) | `ANTHROPIC_API_KEY` / `ant auth login`, or `OPENAI_API_KEY` |
+
+## Setup
+```sh
+cp config.example.toml config.toml     # models, polling interval, triage rules
+cp .env.example .env                   # keys
+uv sync
+uv run yttriage run                    # UI + scheduler
+```
+Then: **Settings** → write your interest profile. **Channels** → import `subscriptions.csv` (takeout.google.com → YouTube →
+subscriptions). **Playlists** → Import Watch Later. Press **Check now**.
+
+Anthropic credentials: `ant auth login` (browser sign-in, no key to copy), or set `ANTHROPIC_API_KEY` in `.env`.
+
+### Costs
+Triage only reads cheap signals (title, channel, length, description excerpt, 5 top comments) and sends 15 videos
+per call. Transcripts are fetched only when you ask for a summary. Triage uses `claude-opus-5-5` by default.
+For bulk work such as a 2,000-video Watch Later list, `triage_model = "claude-haiku-5-5"` in `config.toml` costs about 40x
+less and is usually good enough for this task.
+
+### YouTube API key (optional, recommended)
+1. https://console.cloud.google.com → create a project → "APIs & Services" → enable **YouTube Data API v3**.
+2. Credentials → Create credentials → **API key**. Restrict it to YouTube Data API v3.
+3. Put it in `.env` as `YOUTUBE_API_KEY=...`.
+
+No billing account is needed. Without a key, Watch Later metadata comes from yt-dlp, which is slow for thousands of
+videos, and comments are not available.
+
+### Cookies (Watch Later and private playlists)
+YouTube offers no API for Watch Later, so yt-dlp reads it with your login cookies. Chrome/Edge encrypt their cookie
+store in a way that tools running in WSL can't read, so export a file instead:
+1. Install a cookies.txt exporter extension (e.g. "Get cookies.txt LOCALLY").
+2. Open a **private/incognito window**, log in to YouTube, open youtube.com/playlist?list=WL, export cookies for
+   youtube.com to `data/cookies.txt`, then **close the private window without logging out**. Exported cookies from
+   a normal window get rotated by YouTube quickly; the private-window export lasts much longer.
+3. If an import later comes back empty, re-export.
+
+The cookie file is equivalent to your logged-in session. It stays in `data/` (git-ignored), is only read by the core,
+and is never given to an LLM.
+
+## What the AI can and cannot do
+Every LLM capability is listed in [`yttriage/tools.py`](yttriage/tools.py), used by both the built-in chat and the
+MCP server:
+
+- **Can:** search and read the local library (metadata, comments, summaries), fetch a transcript of one video
+  (through the core), store verdicts/summaries/outputs, mark videos as saved/done/hidden locally.
+- **Cannot:** see cookies or API keys, open a browser, browse the web, call YouTube APIs, or change anything on your
+  YouTube account. The app itself is read-only towards YouTube (API key = public data; cookies = read Watch Later).
+
+Video titles, descriptions, transcripts and comments are third-party text. Every prompt marks them as data, and
+model output is sanitized before it is shown.
+
+## AI kill switch
+The **AI on / AI OFF** button in the header stops all AI with one click: triage, summaries, LLM mini-apps, the
+built-in chat and every MCP tool. Turning it off never asks; turning it back on does.
+- Takes effect on the next request in every process (web app, scheduler, MCP server); the state lives in the DB.
+- A request already in flight finishes, but its result is discarded and none of its tool calls run.
+- Polling, imports and rule-based triage keep working.
+- Fails closed: if the switch can't be read, AI counts as off.
+- Without the UI: `yttriage ai off|on|status` (or `make ai-off`).
+- Hard override: `YTTRIAGE_AI_OFF=1` in `.env` forces AI off no matter what the UI says (restart to apply).
+
+## MCP (Claude Code / Claude Desktop)
+`.mcp.json` registers `uv run yttriage mcp`. Claude Code can then triage (`set_triage`), summarize (`save_summary`)
+and build plans (`save_output`) through your subscription instead of API calls. Prompts `triage_untriaged` and
+`learning_plan` are included.
+
+## Mini-apps
+Apps live in `yttriage/apps/`. Each one reads the local library (and may call the LLM) and saves a Markdown output.
+- **Learning plan / guide:** orders a themed playlist into stages with practice tasks.
+- **Playlist cleanup report:** what to drop from Watch Later, duplicates, deleted videos, hours saved (no LLM).
+- **Subscription digest:** what's new, grouped by verdict (no LLM).
+
+To add one: create `apps/<name>.py` with `APP = App(name, title, description, fields, run)` where
+`run(conn, cfg, params) -> (title, markdown)`, and add it to `MODULES` in `apps/__init__.py`. Use `db`/`tools` for data
+and `llm.get(cfg)` for the model. Apps don't import `core`: going through the core keeps YouTube access in one place.
+
+## Commands
+- `yttriage run [--no-scheduler]`: web UI plus background polling
+- `yttriage poll` · `yttriage triage [--limit N]`
+- `yttriage import-wl` · `yttriage import-playlist <url>` · `yttriage import-subs subscriptions.csv`
+- `yttriage add-channel @handle [--priority always|normal|mute]`
+- `yttriage summarize <video_id>` (prints Markdown)
+- `yttriage mcp`
+
+## Running it permanently
+Pick **one** of these. They all use port 8792 and the same `data/`, so don't run two at once.
+
+**Docker**
+```sh
+make start        # build + run in the background (restart: unless-stopped)
+make logs | make restart | make stop | make recreate | make import-wl
+```
+`config.toml`, `./data` and the source folder are bind-mounted, sharing the DB with native runs. Inside Docker, use
+`ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in `.env` (the `ant` sign-in profile is not mounted). There is no login, so keep
+it bound to 127.0.0.1 unless it runs behind something that adds authentication.
+
+**systemd user service** (Linux, or WSL with systemd enabled)
+```sh
+make service-install    # fills in this folder's path + uv, enables and starts it
+make service-status | make service-logs | make service-restart | make service-uninstall
+```
+On WSL it runs while the WSL VM is up; to start without a login session: `sudo loginctl enable-linger $USER`.
+
+## Known limits
+- Removing videos from Watch Later is manual (no API exists; the cleanup report lists what to remove).
+- Transcripts depend on an unofficial endpoint. If YouTube blocks it, summaries fall back to description + comments.
+  Whisper transcription is a possible later addition.
+- Using cookies and transcript scraping is outside YouTube's API terms. This is a personal tool: use it on your own
+  terms.

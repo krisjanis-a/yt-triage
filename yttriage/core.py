@@ -1,0 +1,204 @@
+"""Core data layer: everything that talks to YouTube lives here (and in youtube/).
+Mini-apps and the LLM never call YouTube or see credentials; they read what the core stored."""
+import csv
+import io
+import json
+import logging
+import re
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+
+import httpx
+
+from . import db
+from .config import cookies_path, youtube_api_key
+from .youtube import dataapi, rss, transcript, ytdlp
+
+log = logging.getLogger(__name__)
+UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) yttriage/0.1"}
+
+
+def http() -> httpx.Client:
+    return httpx.Client(headers=UA, follow_redirects=True)
+
+
+# ── channels ──
+
+def add_channel(conn, cfg: dict, url_or_id: str, priority: str = "normal") -> tuple[str, str]:
+    s = url_or_id.strip()
+    m = re.search(r"(UC[\w-]{22})", s)
+    if m:
+        cid, title = m.group(1), ""
+    else:
+        handle = re.search(r"@([\w.-]+)", s)
+        key = youtube_api_key()
+        found = None
+        if handle and key:
+            with http() as c:
+                found = dataapi.channel_by_handle(c, key, handle.group(1))
+        if not found:
+            url = s if s.startswith("http") else f"https://www.youtube.com/@{s.lstrip('@')}"
+            found = ytdlp.channel(url, cookies_path(cfg))
+        cid, title = found
+    conn.execute("""INSERT INTO channels(id, title, priority, added_at) VALUES(?,?,?,?)
+                    ON CONFLICT(id) DO UPDATE SET title=CASE WHEN excluded.title<>'' THEN excluded.title ELSE title END""",
+                 (cid, title, priority, db.now()))
+    conn.commit()
+    return cid, title
+
+
+def import_subscriptions(conn, data: bytes) -> int:
+    """Google Takeout subscriptions.csv (Channel Id, Channel Url, Channel Title) or an OPML file."""
+    text = data.decode("utf-8-sig", errors="replace")
+    rows: list[tuple[str, str]] = []
+    if text.lstrip().startswith("<"):
+        for o in ET.fromstring(text).iter("outline"):
+            m = re.search(r"channel_id=(UC[\w-]{22})", o.get("xmlUrl", ""))
+            if m:
+                rows.append((m.group(1), o.get("title") or o.get("text") or ""))
+    else:
+        for r in csv.reader(io.StringIO(text)):
+            if r and re.fullmatch(r"UC[\w-]{22}", r[0].strip()):
+                rows.append((r[0].strip(), r[2].strip() if len(r) > 2 else ""))
+    n = 0
+    for cid, title in rows:
+        cur = conn.execute("INSERT OR IGNORE INTO channels(id, title, added_at) VALUES(?,?,?)", (cid, title, db.now()))
+        n += cur.rowcount
+    conn.commit()
+    return n
+
+
+# ── subscriptions polling (RSS, no quota) ──
+
+def poll_subscriptions(conn, cfg: dict) -> dict:
+    max_age = datetime.now(timezone.utc) - timedelta(days=int(cfg["general"]["max_age_days"]))
+    channels = conn.execute("SELECT * FROM channels ORDER BY last_polled IS NOT NULL, last_polled").fetchall()
+    new, errors = 0, 0
+    with http() as c:
+        for ch in channels:
+            try:
+                title, entries = rss.fetch_channel(c, ch["id"])
+            except (httpx.HTTPError, ET.ParseError) as e:
+                errors += 1
+                conn.execute("UPDATE channels SET last_polled=?, last_error=? WHERE id=?",
+                             (db.now(), str(e)[:300], ch["id"]))
+                continue
+            for e in entries:
+                try:
+                    published = datetime.fromisoformat(e["published_at"])
+                except ValueError:
+                    published = datetime.now(timezone.utc)
+                if published < max_age and db.video(conn, e["id"]) is None:
+                    continue
+                vid = e.pop("id")
+                new += db.upsert_video(conn, vid, source="sub", meta_source="rss", **e)
+            conn.execute("UPDATE channels SET last_polled=?, last_error=NULL, title=CASE WHEN title='' THEN ? ELSE title END "
+                         "WHERE id=?", (db.now(), title, ch["id"]))
+            conn.commit()
+    return {"channels": len(channels), "new": new, "errors": errors}
+
+
+# ── playlists (yt-dlp; cookies for Watch Later / private) ──
+
+def import_playlist(conn, cfg: dict, url: str) -> dict:
+    is_wl = url.strip().upper() in ("WL", "WATCH_LATER") or "list=WL" in url
+    if is_wl:
+        url = ytdlp.WATCH_LATER_URL
+        if not cookies_path(cfg):
+            raise RuntimeError(f"Watch Later needs a cookies file at {cfg['youtube']['cookies_file']} (see README)")
+    pl = ytdlp.playlist(url, cookies_path(cfg))
+    pid = db.WATCH_LATER if is_wl else (pl["id"] or url)
+    title = "Watch Later" if is_wl else pl["title"]
+    if is_wl and not pl["entries"]:
+        raise RuntimeError("Watch Later came back empty: the cookies are probably expired or not logged in")
+    seen, new = set(), 0
+    for pos, e in enumerate(pl["entries"]):
+        vid = e.pop("id")
+        seen.add(vid)
+        new += db.upsert_video(conn, vid, source=pid, position=pos, meta_source="playlist", **e)
+    # drop videos that were removed from the playlist on YouTube
+    stale = [r["video_id"] for r in conn.execute("SELECT video_id FROM video_sources WHERE source=?", (pid,))
+             if r["video_id"] not in seen]
+    conn.executemany("DELETE FROM video_sources WHERE video_id=? AND source=?", [(v, pid) for v in stale])
+    conn.execute("""INSERT INTO playlists(id, title, url, item_count, imported_at) VALUES(?,?,?,?,?)
+                    ON CONFLICT(id) DO UPDATE SET title=excluded.title, url=excluded.url,
+                    item_count=excluded.item_count, imported_at=excluded.imported_at""",
+                 (pid, title, url, len(seen), db.now()))
+    conn.commit()
+    return {"playlist": pid, "title": title, "items": len(seen), "new": new, "removed": len(stale)}
+
+
+# ── enrichment: exact metadata + top comments ──
+
+def enrich(conn, cfg: dict, video_ids: list[str], comments: bool = True) -> dict:
+    """Fill duration/stats/description (API, or yt-dlp without a key) and top comments (API only)."""
+    key = youtube_api_key()
+    need_meta = [r["id"] for r in conn.execute(
+        f"SELECT id FROM videos WHERE meta_source NOT IN ('api','ytdlp') AND id IN ({','.join('?' * len(video_ids))})",
+        video_ids)] if video_ids else []
+    n_meta = n_comments = 0
+    with http() as c:
+        if need_meta and key:
+            for v in dataapi.videos(c, key, need_meta):
+                vid = v.pop("id")
+                db.upsert_video(conn, vid, meta_source="api", meta_at=db.now(), **v)
+                n_meta += 1
+            # ids the API did not return are private/deleted
+            conn.executemany("UPDATE videos SET meta_source='api', meta_at=? WHERE id=? AND meta_source NOT IN ('api')",
+                             [(db.now(), v) for v in need_meta])
+        elif need_meta:
+            for vid in need_meta:
+                try:
+                    v = ytdlp.video(vid, cookies_path(cfg))
+                except Exception as e:  # noqa: BLE001 - yt-dlp raises many types
+                    log.warning("yt-dlp metadata failed for %s: %s", vid, e)
+                    conn.execute("UPDATE videos SET meta_source='ytdlp', meta_at=? WHERE id=?", (db.now(), vid))
+                    continue
+                v.pop("id")
+                db.upsert_video(conn, vid, meta_source="ytdlp", meta_at=db.now(), **v)
+                n_meta += 1
+        conn.commit()
+        n = int(cfg["youtube"]["comments_per_video"])
+        if comments and key and n > 0:
+            todo = [r["id"] for r in conn.execute(
+                f"SELECT id FROM videos WHERE comments_at IS NULL AND id IN ({','.join('?' * len(video_ids))})",
+                video_ids)]
+            for vid in todo:
+                try:
+                    cs = dataapi.top_comments(c, key, vid, n)
+                except httpx.HTTPStatusError as e:
+                    log.info("comments for %s: %s", vid, e.response.status_code)
+                    cs = []
+                for cm in cs or []:
+                    conn.execute("""INSERT OR REPLACE INTO comments(video_id, comment_id, author, text, likes, replies,
+                                    published_at, rank) VALUES(?,?,?,?,?,?,?,?)""",
+                                 (vid, cm["comment_id"], cm["author"], cm["text"], cm["likes"], cm["replies"],
+                                  cm["published_at"], cm["rank"]))
+                conn.execute("UPDATE videos SET comments_at=? WHERE id=?", (db.now(), vid))
+                n_comments += 1
+            conn.commit()
+    return {"metadata": n_meta, "comments": n_comments}
+
+
+# ── transcripts ──
+
+def get_transcript(conn, cfg: dict, vid: str, refresh: bool = False) -> dict:
+    """{'language', 'is_generated', 'snippets'} or {'error'}; cached in the DB."""
+    r = conn.execute("SELECT * FROM transcripts WHERE video_id=?", (vid,)).fetchone()
+    permanent = r and r["error"] and ("disabled" in r["error"] or "no transcripts" in r["error"])
+    if r and not refresh and (r["snippets"] or permanent):  # blocked/network errors are retried next time
+        if r["snippets"]:
+            return {"language": r["language"], "is_generated": bool(r["is_generated"]),
+                    "snippets": json.loads(r["snippets"])}
+        return {"error": r["error"]}
+    try:
+        lang, gen, snippets = transcript.fetch(vid, list(cfg["youtube"]["transcript_languages"]))
+        conn.execute("""INSERT OR REPLACE INTO transcripts(video_id, language, is_generated, snippets, error, fetched_at)
+                        VALUES(?,?,?,?,NULL,?)""", (vid, lang, int(gen), json.dumps(snippets), db.now()))
+        conn.commit()
+        return {"language": lang, "is_generated": gen, "snippets": snippets}
+    except transcript.TranscriptError as e:
+        conn.execute("""INSERT OR REPLACE INTO transcripts(video_id, snippets, error, fetched_at)
+                        VALUES(?,NULL,?,?)""", (vid, str(e), db.now()))
+        conn.commit()
+        return {"error": str(e)}

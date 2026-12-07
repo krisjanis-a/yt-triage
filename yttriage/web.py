@@ -1,0 +1,386 @@
+import json
+import logging
+import threading
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+
+import markdown as md_lib
+import nh3
+from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+
+from . import chat, core, db, llm, runner
+from .apps import registry
+from .config import cookies_path, load_config, youtube_api_key
+from .youtube import links as linkmod
+from .youtube.transcript import fmt_ts
+
+log = logging.getLogger(__name__)
+templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+
+
+def render_md(text: str) -> str:
+    """LLM/third-party Markdown -> sanitized HTML."""
+    html = md_lib.markdown(text or "", extensions=["tables", "fenced_code", "sane_lists"])
+    return nh3.clean(html, link_rel="noopener noreferrer nofollow")
+
+
+def _localtime(iso: str) -> str:
+    try:
+        return datetime.fromisoformat(iso).astimezone().strftime("%d.%m %H:%M")
+    except (TypeError, ValueError):
+        return iso or ""
+
+
+def _dur(s) -> str:
+    return fmt_ts(s) if s else ""
+
+
+templates.env.filters.update(md=render_md, localtime=_localtime, dur=_dur, loads=lambda s: json.loads(s or "[]"))
+
+
+def _conn():
+    return runner.conn()
+
+
+def _ctx(request: Request, page: str, **kw) -> dict:
+    c = _conn()
+    counts = {r["verdict"] or "untriaged": r["n"] for r in c.execute(
+        "SELECT verdict, count(*) n FROM videos WHERE status='new' GROUP BY verdict")}
+    c.close()
+    cfg = load_config()
+    return {"request": request, "page": page, "counts": counts, "jobs": runner.running(),
+            "ai_on": llm.ai_enabled(cfg), "ai_forced": llm.ai_forced_off(), **kw}
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    stop = threading.Event()
+    if getattr(app.state, "scheduler", True):
+        threading.Thread(target=runner.scheduler, args=(stop,), daemon=True, name="scheduler").start()
+    yield
+    stop.set()
+
+
+app = FastAPI(lifespan=lifespan, title="yt-triage")
+
+ORDERS = {"score": "v.score IS NULL, v.score DESC, v.published_at DESC",
+          "newest": "v.published_at DESC", "oldest": "v.published_at ASC",
+          "shortest": "v.duration_s IS NULL, v.duration_s ASC", "position": "s.position ASC"}
+
+
+# ── pages ──
+
+@app.get("/", response_class=HTMLResponse)
+def inbox(request: Request, verdict: str = "watch", source: str = "", status: str = "new", q: str = "",
+          order: str = "score", max_min: int = 0, page: int = 1):
+    c = _conn()
+    where, args = [], []
+    join = ""
+    if source:
+        join = "JOIN video_sources s ON s.video_id=v.id AND s.source=?"
+        args.append(source)
+    elif order == "position":
+        order = "score"
+    if verdict == "untriaged":
+        where.append("v.verdict IS NULL")
+    elif verdict in db.VERDICTS:
+        where.append("v.verdict=?")
+        args.append(verdict)
+    if status != "all":
+        where.append("v.status=?")
+        args.append(status)
+    if max_min:
+        where.append("v.duration_s <= ?")
+        args.append(max_min * 60)
+    for w in q.split():
+        where.append("(v.title LIKE ? OR v.channel_title LIKE ? OR v.topics LIKE ? OR v.description LIKE ?)")
+        args += [f"%{w}%"] * 4
+    sql = f"FROM videos v {join}" + (" WHERE " + " AND ".join(where) if where else "")
+    total = c.execute("SELECT count(*) " + sql, args).fetchone()[0]
+    per = 60
+    rows = c.execute(f"""SELECT v.*, (SELECT 1 FROM summaries m WHERE m.video_id=v.id) AS has_summary {sql}
+                         ORDER BY {ORDERS.get(order, ORDERS['score'])} LIMIT ? OFFSET ?""",
+                     [*args, per, (page - 1) * per]).fetchall()
+    hours = c.execute("SELECT coalesce(sum(v.duration_s),0) " + sql, args).fetchone()[0] / 3600
+    playlists = c.execute("SELECT id, title, item_count FROM playlists ORDER BY title").fetchall()
+    c.close()
+    return templates.TemplateResponse(request, "inbox.html", _ctx(
+        request, "inbox", rows=rows, total=total, hours=hours, playlists=playlists, page_no=page,
+        pages=(total + per - 1) // per,
+        f={"verdict": verdict, "source": source, "status": status, "q": q, "order": order, "max_min": max_min}))
+
+
+@app.get("/video/{vid}", response_class=HTMLResponse)
+def video_page(request: Request, vid: str):
+    c = _conn()
+    v = db.video(c, vid)
+    if v is None:
+        raise HTTPException(404)
+    ex = linkmod.extract(v["description"] or "")
+    data = dict(video=v, links=ex["links"], chapters=ex["chapters"], comments=db.comments_of(c, vid, 20),
+                summary=db.summary_of(c, vid), sources=db.sources_of(c, vid),
+                transcript=c.execute("SELECT language, is_generated, error, snippets IS NOT NULL AS ok "
+                                     "FROM transcripts WHERE video_id=?", (vid,)).fetchone())
+    c.close()
+    return templates.TemplateResponse(request, "video.html", _ctx(request, "video", **data))
+
+
+@app.get("/channels", response_class=HTMLResponse)
+def channels_page(request: Request):
+    c = _conn()
+    rows = c.execute("""SELECT ch.*, (SELECT count(*) FROM videos v WHERE v.channel_id=ch.id) AS n,
+                        (SELECT count(*) FROM videos v WHERE v.channel_id=ch.id AND v.verdict='watch') AS n_watch,
+                        (SELECT count(*) FROM videos v WHERE v.channel_id=ch.id AND v.verdict='skip') AS n_skip
+                        FROM channels ch ORDER BY ch.priority='mute', ch.title COLLATE NOCASE""").fetchall()
+    c.close()
+    return templates.TemplateResponse(request, "channels.html", _ctx(request, "channels", rows=rows))
+
+
+@app.get("/playlists", response_class=HTMLResponse)
+def playlists_page(request: Request):
+    c = _conn()
+    rows = c.execute("""SELECT p.*, (SELECT count(*) FROM video_sources s JOIN videos v ON v.id=s.video_id
+                        WHERE s.source=p.id AND v.verdict IS NULL) AS untriaged FROM playlists p ORDER BY title""").fetchall()
+    c.close()
+    cfg = load_config()
+    return templates.TemplateResponse(request, "playlists.html", _ctx(
+        request, "playlists", rows=rows, has_cookies=cookies_path(cfg) is not None,
+        cookies_file=cfg["youtube"]["cookies_file"]))
+
+
+@app.get("/apps", response_class=HTMLResponse)
+def apps_page(request: Request):
+    c = _conn()
+    playlists = c.execute("SELECT id, title, item_count FROM playlists ORDER BY title").fetchall()
+    outputs = c.execute("SELECT id, app, title, created_at FROM outputs ORDER BY id DESC LIMIT 100").fetchall()
+    c.close()
+    return templates.TemplateResponse(request, "apps.html", _ctx(
+        request, "apps", apps=registry(), playlists=playlists, outputs=outputs))
+
+
+@app.get("/outputs/{oid}", response_class=HTMLResponse)
+def output_page(request: Request, oid: int):
+    c = _conn()
+    o = c.execute("SELECT * FROM outputs WHERE id=?", (oid,)).fetchone()
+    c.close()
+    if o is None:
+        raise HTTPException(404)
+    return templates.TemplateResponse(request, "output.html", _ctx(request, "apps", o=o))
+
+
+@app.get("/outputs/{oid}.md", response_class=PlainTextResponse)
+def output_md(oid: int):
+    c = _conn()
+    o = c.execute("SELECT * FROM outputs WHERE id=?", (oid,)).fetchone()
+    c.close()
+    if o is None:
+        raise HTTPException(404)
+    return PlainTextResponse(f"# {o['title']}\n\n{o['markdown']}", headers={
+        "Content-Disposition": f'attachment; filename="output-{oid}.md"'})
+
+
+@app.get("/chat", response_class=HTMLResponse)
+def chat_page(request: Request):
+    return templates.TemplateResponse(request, "chat.html", _ctx(request, "chat"))
+
+
+@app.get("/settings", response_class=HTMLResponse)
+def settings_page(request: Request):
+    cfg = load_config()
+    c = _conn()
+    data = dict(profile=db.profile(c), cfg=cfg, has_api_key=bool(youtube_api_key()),
+                has_cookies=cookies_path(cfg) is not None,
+                runs=c.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 15").fetchall())
+    c.close()
+    return templates.TemplateResponse(request, "settings.html", _ctx(request, "settings", **data))
+
+
+# ── API ──
+
+@app.get("/api/state")
+def state():
+    return {"jobs": runner.running(), "ai_on": llm.ai_enabled(load_config()), "ai_forced": llm.ai_forced_off()}
+
+
+@app.post("/api/ai")
+def ai_switch(body: dict = Body(...)):
+    on = bool(body.get("on"))
+    if on and llm.ai_forced_off():
+        raise HTTPException(409, f"AI is forced off by {llm.FORCE_OFF_ENV}; unset it and restart to turn AI on")
+    c = _conn()
+    try:
+        llm.set_ai_enabled(c, on)
+    finally:
+        c.close()
+    return {"ai_on": llm.ai_enabled(load_config())}
+
+
+@app.post("/api/run")
+def run_now():
+    return {"started": runner.start("cycle", "Check subscriptions + triage", runner.cycle)}
+
+
+@app.post("/api/triage")
+def triage_now(body: dict = Body(default={})):
+    ids = body.get("ids")
+    if body.get("source"):
+        c = _conn()
+        ids = [r["video_id"] for r in c.execute(
+            "SELECT s.video_id FROM video_sources s JOIN videos v ON v.id=s.video_id WHERE s.source=? AND v.verdict IS NULL",
+            (body["source"],))]
+        c.close()
+        if not ids:
+            return {"started": False}
+    key =f"triage:{ids[0]}" if ids and len(ids) == 1 else "triage"
+    return {"started": runner.start(key, "Triage", runner.triage_job, body.get("limit"), ids)}
+
+
+@app.post("/api/video/{vid}")
+def update_video(vid: str, body: dict = Body(...)):
+    c = _conn()
+    if db.video(c, vid) is None:
+        raise HTTPException(404)
+    if "status" in body:
+        if body["status"] not in db.STATUSES:
+            raise HTTPException(400, "bad status")
+        c.execute("UPDATE videos SET status=? WHERE id=?", (body["status"], vid))
+    if "user_verdict" in body:
+        uv = body["user_verdict"] if body["user_verdict"] in ("up", "down") else None
+        c.execute("UPDATE videos SET user_verdict=? WHERE id=?", (uv, vid))
+    if "verdict" in body:  # manual override
+        db.set_triage(c, vid, body["verdict"], body.get("score"), body.get("reason", "set by you"), None, "user")
+    if "notes" in body:
+        c.execute("UPDATE videos SET notes=? WHERE id=?", (str(body["notes"])[:5000], vid))
+    c.commit()
+    c.close()
+    return {"ok": True}
+
+
+@app.post("/api/video/{vid}/summarize")
+def summarize_video(vid: str):
+    return {"started": runner.start(f"summarize:{vid}", "Summary", runner.summarize_job, vid)}
+
+
+@app.get("/api/video/{vid}/transcript", response_class=PlainTextResponse)
+def transcript_text(vid: str):
+    from .youtube.transcript import as_text
+    c = _conn()
+    t = core.get_transcript(c, load_config(), vid)
+    c.close()
+    return t.get("error") or as_text(t["snippets"])
+
+
+@app.post("/api/channels")
+def add_channel(body: dict = Body(...)):
+    c = _conn()
+    try:
+        cid, title = core.add_channel(c, load_config(), body["url"], body.get("priority", "normal"))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, f"Could not add channel: {e}")
+    finally:
+        c.close()
+    return {"id": cid, "title": title}
+
+
+@app.post("/api/channels/import")
+async def import_channels(file: UploadFile = File(...)):
+    data = await file.read()
+    c = _conn()
+    n = core.import_subscriptions(c, data)
+    c.close()
+    return {"added": n}
+
+
+@app.post("/api/channels/{cid}")
+def update_channel(cid: str, body: dict = Body(...)):
+    c = _conn()
+    if body.get("delete"):
+        c.execute("DELETE FROM channels WHERE id=?", (cid,))
+    elif body.get("priority") in db.PRIORITIES:
+        c.execute("UPDATE channels SET priority=? WHERE id=?", (body["priority"], cid))
+        if body.get("apply"):  # re-apply to this channel's untouched videos
+            c.execute("UPDATE videos SET verdict=NULL WHERE channel_id=? AND status='new' AND user_verdict IS NULL",
+                      (cid,))
+    c.commit()
+    c.close()
+    return {"ok": True}
+
+
+@app.post("/api/playlists/import")
+def import_playlist(body: dict = Body(...)):
+    url = body["url"].strip()
+    key = "import:WL" if url.upper() in ("WL", "WATCH_LATER") else f"import:{url}"
+    return {"started": runner.start(key, "Import playlist", runner.import_job, url)}
+
+
+@app.post("/api/playlists/{pid}/delete")
+def delete_playlist(pid: str):
+    c = _conn()
+    c.execute("DELETE FROM video_sources WHERE source=?", (pid,))
+    c.execute("DELETE FROM playlists WHERE id=?", (pid,))
+    c.commit()
+    c.close()
+    return {"ok": True}
+
+
+@app.post("/api/apps/{name}")
+def run_app(name: str, body: dict = Body(default={})):
+    if name not in registry():
+        raise HTTPException(404)
+    return {"started": runner.start(f"app:{name}", registry()[name].title, runner.app_job, name, body)}
+
+
+@app.post("/api/outputs/{oid}/delete")
+def delete_output(oid: int):
+    c = _conn()
+    c.execute("DELETE FROM outputs WHERE id=?", (oid,))
+    c.commit()
+    c.close()
+    return {"ok": True}
+
+
+@app.post("/api/chat")
+def chat_api(body: dict = Body(...)):
+    c = _conn()
+    try:
+        out = chat.run(c, load_config(), body.get("messages", []))
+    except Exception as e:  # noqa: BLE001
+        log.exception("chat failed")
+        out = {"reply": f"Error: {e}", "tool_calls": []}
+    finally:
+        c.close()
+    out["html"] = render_md(out["reply"])
+    return out
+
+
+@app.post("/api/settings/profile")
+def save_profile(body: dict = Body(...)):
+    c = _conn()
+    db.set_setting(c, "profile", body["profile"])
+    c.close()
+    return {"ok": True}
+
+
+@app.post("/api/retriage")
+def retriage(body: dict = Body(default={})):
+    """Clear model verdicts (not your feedback or manual ones) on unwatched videos so they get re-triaged."""
+    c = _conn()
+    n = c.execute("""UPDATE videos SET verdict=NULL WHERE status='new' AND triaged_by NOT IN ('user')
+                     AND user_verdict IS NULL""").rowcount
+    c.commit()
+    c.close()
+    started = runner.start("triage", "Triage", runner.triage_job, None, None) if body.get("start") else False
+    return {"cleared": n, "started": started}
+
+
+@app.get("/out/{vid}")
+def open_on_youtube(vid: str):
+    """Marks the video as done when you open it on YouTube."""
+    c = _conn()
+    c.execute("UPDATE videos SET status='done' WHERE id=? AND status='new'", (vid,))
+    c.commit()
+    c.close()
+    return RedirectResponse(f"https://www.youtube.com/watch?v={vid}")

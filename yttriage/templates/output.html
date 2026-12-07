@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ o.title }} · yt-triage{% endblock %}
+{% block main %}
+<div class="card">
+  <div class="bar">
+    <h2 style="margin:0">{{ o.title }}</h2>
+    <span class="spacer"></span>
+    <a href="/outputs/{{ o.id }}.md"><button>Download .md</button></a>
+    <button onclick="navigator.clipboard.writeText(document.getElementById('raw').value)">Copy Markdown</button>
+    <button onclick="if(confirm('Delete?')) api('/api/outputs/{{ o.id }}/delete').then(()=>location='/apps')">Delete</button>
+  </div>
+  <p class="muted small">{{ o.app }} · {{ o.created_at|localtime }}</p>
+  <div class="md">{{ o.markdown|md|safe }}</div>
+  <textarea id="raw" hidden>{{ o.markdown }}</textarea>
+</div>
+{% endblock %}

@@ -1,0 +1,28 @@
+services:
+  app:
+    build:
+      context: .
+      target: prod
+      args:
+        APP_UID: ${YT_TRIAGE_DOCKER_UID:-1000}
+        APP_GID: ${YT_TRIAGE_DOCKER_GID:-1000}
+    image: ${YT_TRIAGE_DOCKER_IMAGE:-yt-triage:latest}
+    container_name: ${YT_TRIAGE_DOCKER_APP_CONTAINER_NAME:-yt-triage-app}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: ${YT_TRIAGE_DOCKER_TZ:-Europe/Riga}
+    ports:
+      # Local-only by default; set YT_TRIAGE_DOCKER_BIND=0.0.0.0 to expose on the LAN (there is no login!).
+      - "${YT_TRIAGE_DOCKER_BIND:-127.0.0.1}:${YT_TRIAGE_DOCKER_PORT:-8792}:8792"
+    volumes:
+      - ${YT_TRIAGE_DOCKER_CONFIG_FILE:-./config.toml}:/app/config.toml:ro
+      # Live source: templates reload on refresh, Python changes need `make restart`.
+      - ${YT_TRIAGE_DOCKER_SOURCE_DIR:-./yttriage}:/app/yttriage:ro
+      - ${YT_TRIAGE_DOCKER_DATA_DIR:-./data}:/app/data
+    networks:
+      - default
+
+networks:
+  default:
+    name: ${YT_TRIAGE_DOCKER_NETWORK:-yt-triage}

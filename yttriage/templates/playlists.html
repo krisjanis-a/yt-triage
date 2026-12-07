@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block main %}
+<div class="card">
+  <div class="bar">
+    <button class="primary" onclick="imp('WL')" {{ 'disabled' if not has_cookies }}>Import Watch Later</button>
+    <input id="url" placeholder="playlist URL (public, unlisted, or private with cookies)" size="50">
+    <button onclick="imp(document.getElementById('url').value)">Import playlist</button>
+  </div>
+  {% if not has_cookies %}
+  <p class="err small">No cookies file at <code>{{ cookies_file }}</code>. Watch Later and private playlists need one; see README → "Cookies".</p>
+  {% endif %}
+  <p class="muted small">Re-importing updates positions and drops videos you removed on YouTube. Importing never changes anything on YouTube.
+    New videos are not triaged automatically: use "Triage" (one LLM call per {{ 15 }} videos or so).</p>
+</div>
+<div class="card">
+  <table class="list">
+    <tr><th>Playlist</th><th>Videos</th><th>Not triaged</th><th>Imported</th><th></th></tr>
+    {% for p in rows %}
+    <tr>
+      <td><a href="/?verdict=all&source={{ p.id|urlencode }}&order=position">{{ p.title }}</a> <span class="muted small">{{ p.id }}</span></td>
+      <td>{{ p.item_count }}</td>
+      <td>{{ p.untriaged }}</td>
+      <td class="small muted">{{ p.imported_at|localtime }}</td>
+      <td>
+        <button onclick="imp({{ p.url|tojson }}.includes('list=WL') ? 'WL' : {{ p.url|tojson }})">refresh</button>
+        {% if p.untriaged %}<button onclick="triage('{{ p.id }}')">triage</button>{% endif %}
+        <a href="/apps?playlist={{ p.id|urlencode }}"><button>apps…</button></a>
+        <button onclick="del('{{ p.id }}', this)">remove</button>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="empty">No playlists imported.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}
+{% block script %}
+<script>
+async function imp(url) { if (!url) return; await api('/api/playlists/import', {url}); hadRunning = true; }
+async function triage(pid) {
+  if (!confirm('Triage all untriaged videos? (LLM cost; ~1 call per 15 videos)')) return;
+  await api('/api/triage', {source: pid}); hadRunning = true;
+}
+async function del(id, btn) {
+  if (!confirm('Remove this playlist from yt-triage? (Nothing changes on YouTube.)')) return;
+  await api('/api/playlists/' + encodeURIComponent(id) + '/delete'); btn.closest('tr').remove();
+}
+window.onJobsDone = () => location.reload();
+</script>
+{% endblock %}

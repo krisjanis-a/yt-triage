@@ -1,0 +1,18 @@
+# Template: `make service-install` fills in @DIR@ and @UV@ and installs it as a systemd *user* unit.
+[Unit]
+Description=yt-triage (YouTube triage, http://127.0.0.1:8792)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@DIR@
+ExecStart=@UV@ run --project @DIR@ yttriage run
+Restart=on-failure
+RestartSec=30
+# Optional hard AI off, independent of the UI switch:  systemctl --user edit yt-triage -> Environment=YTTRIAGE_AI_OFF=1
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block main %}
+<div class="card">
+  <div class="bar">
+    <input id="url" placeholder="@handle, channel URL or UC… id" size="40">
+    <select id="pri"><option>normal</option><option>always</option><option>mute</option></select>
+    <button class="primary" onclick="add()">Add channel</button>
+    <span class="spacer"></span>
+    <label class="small">Import subscriptions.csv (Google Takeout) or OPML:
+      <input type="file" id="file" accept=".csv,.opml,.xml" onchange="imp()"></label>
+  </div>
+  <p class="muted small">Priority: <b>always</b> = every new video goes to Watch without an LLM call ·
+    <b>normal</b> = triaged · <b>mute</b> = still collected, auto-skipped.
+    Takeout: takeout.google.com → YouTube → subscriptions only.</p>
+</div>
+<div class="card">
+  <table class="list">
+    <tr><th>Channel</th><th>Priority</th><th>Videos</th><th>watch / skip</th><th>Last checked</th><th></th></tr>
+    {% for c in rows %}
+    <tr>
+      <td><a href="https://www.youtube.com/channel/{{ c.id }}" target="_blank" rel="noopener">{{ c.title or c.id }}</a>
+        {% if c.last_error %}<div class="err small">{{ c.last_error[:120] }}</div>{% endif %}</td>
+      <td><select onchange="pri('{{ c.id }}', this.value)">
+        {% for p in ['always','normal','mute'] %}<option {{ 'selected' if c.priority==p }}>{{ p }}</option>{% endfor %}
+      </select></td>
+      <td>{{ c.n }}</td>
+      <td class="small">{{ c.n_watch }} / {{ c.n_skip }}</td>
+      <td class="small muted">{{ c.last_polled|localtime }}</td>
+      <td><button onclick="del('{{ c.id }}', this)">remove</button></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="empty">No channels yet.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}
+{% block script %}
+<script>
+async function add() {
+  const r = await api('/api/channels', {url: document.getElementById('url').value, priority: document.getElementById('pri').value});
+  location.reload();
+}
+async function imp() {
+  const fd = new FormData(); fd.append('file', document.getElementById('file').files[0]);
+  const r = await (await fetch('/api/channels/import', {method: 'POST', body: fd})).json();
+  alert(`Added ${r.added} channels. Press "Check now" to fetch their latest videos.`); location.reload();
+}
+async function pri(id, p) {
+  const apply = confirm('Re-apply to this channel\'s existing unwatched videos too?');
+  await api('/api/channels/' + id, {priority: p, apply});
+  if (apply) { await api('/api/triage'); hadRunning = true; }
+}
+async function del(id, btn) {
+  if (!confirm('Stop following this channel here? (Its stored videos stay.)')) return;
+  await api('/api/channels/' + id, {delete: true}); btn.closest('tr').remove();
+}
+</script>
+{% endblock %}

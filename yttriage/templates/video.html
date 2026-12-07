@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}{{ video.title }} · yt-triage{% endblock %}
+{% block style %}
+  .grid { display:grid; grid-template-columns: 1fr 340px; gap:16px; }
+  @media (max-width: 950px) { .grid { grid-template-columns: 1fr; } }
+  h1 { font-size:20px; margin:0 0 6px; }
+  .meta { color:var(--muted); display:flex; flex-wrap:wrap; gap:4px 12px; }
+  .links li { margin-bottom:4px; }
+  .comment { border-bottom:1px solid var(--line); padding:6px 0; font-size:13px; white-space:pre-line; }
+  details summary { cursor:pointer; color:var(--muted); }
+  pre.desc { white-space:pre-wrap; font:13px/1.5 system-ui, sans-serif; margin:0; }
+  #transcript { white-space:pre-wrap; font-size:13px; max-height:500px; overflow:auto; }
+{% endblock %}
+{% block main %}
+<div class="card">
+  <h1>{{ video.title or video.id }}</h1>
+  <div class="meta">
+    {% if video.verdict %}<span class="badge v-{{ video.verdict }}">{{ video.verdict }}</span>{% endif %}
+    {% if video.score is not none %}<span class="score {{ 'hi' if video.score >= 70 else 'mid' if video.score >= 40 else 'lo' }}">{{ video.score }}</span>{% endif %}
+    <span>{{ video.channel_title }}</span>
+    {% if video.duration_s %}<span>{{ video.duration_s|dur }}</span>{% endif %}
+    <span>{{ (video.published_at or '')[:10] }}</span>
+    {% if video.view_count %}<span>{{ '{:,}'.format(video.view_count) }} views</span>{% endif %}
+    <span>sources: {{ sources|join(', ') }}</span>
+    <span class="small">status: {{ video.status }}</span>
+  </div>
+  {% if video.reason %}<p>{{ video.reason }} <span class="muted small">— {{ video.triaged_by }}</span></p>{% endif %}
+  <div class="bar">
+    <a href="/out/{{ video.id }}" target="_blank" rel="noopener"><button class="primary">▶ Watch on YouTube</button></a>
+    <button id="sumbtn" onclick="summarize()">{{ 'Re-summarize' if summary else 'Summarize' }}</button>
+    <span class="muted small">Verdict:</span>
+    {% for v in ['watch','summary','skip'] %}<button onclick="setVerdict('{{ v }}')" class="{{ 'primary' if video.verdict==v }}">{{ v }}</button>{% endfor %}
+    <button onclick="retriage()" title="Run the triage model again for this video">re-triage</button>
+    <span class="muted small">Status:</span>
+    {% for s in ['saved','done','hidden','new'] %}<button onclick="setStatus('{{ s }}')">{{ s }}</button>{% endfor %}
+  </div>
+</div>
+
+<div class="grid">
+  <div>
+    <div class="card">
+      {% if summary %}
+        <div class="md">{{ summary.markdown|md|safe }}</div>
+        <p class="muted small">Summary by {{ summary.model }} · {{ summary.created_at|localtime }}</p>
+      {% else %}
+        <p class="muted">No summary yet. "Summarize" fetches the transcript and writes one (one LLM call).</p>
+      {% endif %}
+    </div>
+    <div class="card">
+      <details>
+        <summary>Transcript {% if transcript %}({{ transcript.language or '' }}{{ ', auto' if transcript.is_generated }}{{ ' — ' ~ transcript.error if transcript.error }}){% endif %}</summary>
+        <div id="transcript" class="muted">loading…</div>
+      </details>
+    </div>
+    <div class="card">
+      <details>
+        <summary>Full description</summary>
+        <pre class="desc">{{ video.description }}</pre>
+      </details>
+    </div>
+  </div>
+  <div>
+    {% if chapters %}
+    <div class="card"><strong>Chapters</strong>
+      <ul class="small">{% for c in chapters %}<li><code>{{ c.ts }}</code> {{ c.title }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    {% set useful = links|selectattr('category', 'in', ['resource', 'youtube'])|list %}
+    {% set other = links|rejectattr('category', 'in', ['resource', 'youtube'])|list %}
+    {% if links %}
+    <div class="card"><strong>Links from the description</strong>
+      <ul class="links small">{% for l in useful %}
+        <li><a href="{{ l.url }}" target="_blank" rel="noopener noreferrer">{{ l.host }}</a>{% if l.label %} — {{ l.label }}{% endif %}</li>
+      {% endfor %}</ul>
+      {% if other %}<details><summary class="small">{{ other|length }} social / sponsor / support links</summary>
+        <ul class="links small">{% for l in other %}
+          <li><span class="badge">{{ l.category }}</span> <a href="{{ l.url }}" target="_blank" rel="noopener noreferrer">{{ l.host }}</a>{% if l.label %} — {{ l.label }}{% endif %}</li>
+        {% endfor %}</ul></details>{% endif %}
+    </div>
+    {% endif %}
+    <div class="card"><strong>Top comments</strong>
+      {% for c in comments %}<div class="comment"><span class="muted small">{{ c.author }} · {{ c.likes }} 👍</span>
+{{ c.text }}</div>
+      {% else %}<p class="muted small">{{ 'None loaded (needs YOUTUBE_API_KEY, or comments are off).' }}</p>{% endfor %}
+    </div>
+    <div class="card"><strong>Notes</strong>
+      <textarea rows="4" id="notes" onchange="api('/api/video/{{ video.id }}', {notes: this.value})">{{ video.notes }}</textarea>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block script %}
+<script>
+const VID = {{ video.id|tojson }};
+async function summarize() {
+  document.getElementById('sumbtn').disabled = true;
+  await api('/api/video/' + VID + '/summarize'); hadRunning = true;
+}
+async function setVerdict(v) { await api('/api/video/' + VID, {verdict: v}); location.reload(); }
+async function setStatus(s) { await api('/api/video/' + VID, {status: s}); location.reload(); }
+async function retriage() { await api('/api/triage', {ids: [VID]}); hadRunning = true; }
+window.onJobsDone = () => location.reload();
+document.querySelector('details:has(#transcript)').addEventListener('toggle', async e => {
+  if (!e.target.open || e.target.dataset.loaded) return;
+  e.target.dataset.loaded = 1;
+  document.getElementById('transcript').textContent = await (await fetch('/api/video/' + VID + '/transcript')).text();
+});
+</script>
+{% endblock %}

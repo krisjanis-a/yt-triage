@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block style %}
+  .apps { display:grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap:10px; }
+  .apps label { display:block; margin:6px 0 2px; font-size:12.5px; color:var(--muted); }
+  .apps select, .apps input { width:100%; }
+{% endblock %}
+{% block main %}
+<div class="apps">
+  {% for name, a in apps.items() %}
+  <form class="card" onsubmit="return run(event, '{{ name }}')">
+    <strong>{{ a.title }}</strong> {% if not a.uses_llm %}<span class="badge">no LLM</span>{% endif %}
+    <p class="muted small">{{ a.description }}</p>
+    {% for fld in a.fields %}
+      <label>{{ fld.label }}</label>
+      {% if fld.kind == 'playlist' %}
+        <select name="{{ fld.name }}" required>
+          {% for p in playlists %}<option value="{{ p.id }}" {{ 'selected' if (request.query_params.get('playlist') or fld.default)==p.id }}>{{ p.title }} ({{ p.item_count }})</option>{% endfor %}
+        </select>
+      {% elif fld.kind == 'select' %}
+        <select name="{{ fld.name }}">{% for o in fld.options %}<option {{ 'selected' if o==fld.default }}>{{ o }}</option>{% endfor %}</select>
+      {% elif fld.kind == 'textarea' %}
+        <textarea name="{{ fld.name }}" rows="3" placeholder="{{ fld.help }}"></textarea>
+      {% else %}
+        <input name="{{ fld.name }}" value="{{ fld.default }}" placeholder="{{ fld.help }}">
+      {% endif %}
+    {% endfor %}
+    <p><button class="primary">Run</button></p>
+  </form>
+  {% endfor %}
+</div>
+<div class="card">
+  <strong>Outputs</strong>
+  <table class="list">
+    {% for o in outputs %}
+    <tr><td><a href="/outputs/{{ o.id }}">{{ o.title }}</a></td><td class="small muted">{{ o.app }}</td>
+      <td class="small muted">{{ o.created_at|localtime }}</td><td><a href="/outputs/{{ o.id }}.md">.md</a></td></tr>
+    {% else %}<tr><td class="muted">Nothing yet.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}
+{% block script %}
+<script>
+async function run(e, name) {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.target).entries());
+  await api('/api/apps/' + name, body); hadRunning = true;
+  return false;
+}
+window.onJobsDone = () => location.reload();
+</script>
+{% endblock %}

@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block style %}
+  .filters { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:12px; }
+  .vtabs a { padding:4px 10px; border-radius:6px; text-decoration:none; color:var(--muted); border:1px solid var(--line); }
+  .vtabs a.on { color:#fff; font-weight:600; }
+  .vtabs a.on.watch { background:var(--watch); } .vtabs a.on.summary { background:var(--summary); }
+  .vtabs a.on.skip, .vtabs a.on.untriaged, .vtabs a.on.all { background:var(--skip); }
+  .vid { display:flex; gap:12px; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:8px; }
+  .vid.done { opacity:.45; }
+  .vid img { width:168px; height:94px; object-fit:cover; border-radius:6px; flex:none; display:none; }
+  body.thumbs .vid img { display:block; }
+  .vid .body { flex:1; min-width:0; }
+  .vid h3 { margin:0 0 2px; font-size:15px; }
+  .vid h3 a { color:var(--fg); text-decoration:none; } .vid h3 a:hover { color:var(--accent); }
+  .meta { color:var(--muted); display:flex; flex-wrap:wrap; gap:4px 12px; font-size:13px; }
+  .why { font-size:13px; margin-top:4px; }
+  .actions { margin-top:6px; display:flex; flex-wrap:wrap; gap:4px; }
+  .actions button { font-size:12px; padding:2px 8px; }
+  .actions button.cur { background:var(--badge); font-weight:600; }
+  .pager { display:flex; gap:6px; justify-content:center; margin:14px 0; }
+{% endblock %}
+{% block main %}
+{% set qs = '&source=' ~ f.source ~ '&status=' ~ f.status ~ '&q=' ~ f.q ~ '&order=' ~ f.order ~ '&max_min=' ~ f.max_min %}
+<div class="filters">
+  <span class="vtabs">
+    {% for v, label in [('watch','Watch'),('summary','Summary'),('skip','Skip'),('untriaged','Not triaged'),('all','All')] %}
+      <a href="/?verdict={{ v }}{{ qs }}" class="{{ v }} {{ 'on' if f.verdict==v }}">{{ label }}
+        {% if v in counts or (v=='untriaged' and counts.get('untriaged')) %}<span class="small">{{ counts.get(v, '') }}</span>{% endif %}</a>
+    {% endfor %}
+  </span>
+  <form method="get" class="filters" style="margin:0">
+    <input type="hidden" name="verdict" value="{{ f.verdict }}">
+    <select name="source" onchange="this.form.submit()">
+      <option value="">All sources</option>
+      <option value="sub" {{ 'selected' if f.source=='sub' }}>Subscriptions</option>
+      {% for p in playlists %}<option value="{{ p.id }}" {{ 'selected' if f.source==p.id }}>{{ p.title }} ({{ p.item_count }})</option>{% endfor %}
+    </select>
+    <select name="status" onchange="this.form.submit()">
+      {% for s in ['new','saved','done','hidden','all'] %}<option {{ 'selected' if f.status==s }}>{{ s }}</option>{% endfor %}
+    </select>
+    <select name="order" onchange="this.form.submit()">
+      {% for o in ['score','newest','oldest','shortest','position'] %}<option {{ 'selected' if f.order==o }}>{{ o }}</option>{% endfor %}
+    </select>
+    <select name="max_min" onchange="this.form.submit()" title="maximum length">
+      <option value="0">any length</option>
+      {% for m in [10, 20, 30, 60] %}<option value="{{ m }}" {{ 'selected' if f.max_min==m }}>≤ {{ m }} min</option>{% endfor %}
+    </select>
+    <input name="q" value="{{ f.q }}" placeholder="search title, channel, topic" size="24">
+  </form>
+  <span class="spacer"></span>
+  <label class="small muted"><input type="checkbox" id="thumbs" onchange="toggleThumbs(this.checked)"> thumbnails</label>
+</div>
+<p class="muted small">{{ total }} videos · {{ '%.1f' % hours }} h
+  {% if f.verdict == 'untriaged' and total %} · <button onclick="api('/api/triage').then(()=>hadRunning=true)">Triage now</button>{% endif %}</p>
+
+{% for v in rows %}
+<div class="vid {{ 'done' if v.status in ('done','hidden') }}" id="v-{{ v.id }}">
+  <img loading="lazy" data-src="https://i.ytimg.com/vi/{{ v.id }}/mqdefault.jpg" alt="">
+  <div class="body">
+    <h3><a href="/video/{{ v.id }}">{{ v.title or v.id }}</a></h3>
+    <div class="meta">
+      {% if v.verdict %}<span class="badge v-{{ v.verdict }}">{{ v.verdict }}</span>{% endif %}
+      {% if v.score is not none %}<span class="score {{ 'hi' if v.score >= 70 else 'mid' if v.score >= 40 else 'lo' }}">{{ v.score }}</span>{% endif %}
+      <span>{{ v.channel_title }}</span>
+      {% if v.duration_s %}<span>{{ v.duration_s|dur }}</span>{% endif %}
+      <span>{{ (v.published_at or '')[:10] }}</span>
+      {% for t in v.topics|loads %}<span class="badge">{{ t }}</span>{% endfor %}
+      {% if v.has_summary %}<span class="badge">summary ready</span>{% endif %}
+    </div>
+    {% if v.reason %}<div class="why">{{ v.reason }}</div>{% endif %}
+    <div class="actions">
+      <a href="/video/{{ v.id }}"><button>{{ 'Read summary' if v.has_summary else 'Details' }}</button></a>
+      <a href="/out/{{ v.id }}" target="_blank" rel="noopener"><button title="Opens YouTube and marks it done">▶ Watch</button></a>
+      <button class="{{ 'cur' if v.user_verdict=='up' }}" onclick="fb('{{ v.id }}','up',this)" title="Good call (teaches triage)">👍</button>
+      <button class="{{ 'cur' if v.user_verdict=='down' }}" onclick="fb('{{ v.id }}','down',this)" title="Wrong call (teaches triage)">👎</button>
+      <button onclick="setStatus('{{ v.id }}','saved')">Save</button>
+      <button onclick="setStatus('{{ v.id }}','done')">Done</button>
+      <button onclick="setStatus('{{ v.id }}','hidden')">Hide</button>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="empty">Nothing here. {% if not counts %}Add channels or import Watch Later to get started.{% endif %}</div>
+{% endfor %}
+
+{% if pages > 1 %}
+<div class="pager">
+  {% if page_no > 1 %}<a href="/?verdict={{ f.verdict }}{{ qs }}&page={{ page_no-1 }}"><button>← prev</button></a>{% endif %}
+  <span class="muted">page {{ page_no }} / {{ pages }}</span>
+  {% if page_no < pages %}<a href="/?verdict={{ f.verdict }}{{ qs }}&page={{ page_no+1 }}"><button>next →</button></a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}
+{% block script %}
+<script>
+function toggleThumbs(on) {
+  localStorage.setItem('thumbs', on ? '1' : '');
+  document.body.classList.toggle('thumbs', on);
+  if (on) document.querySelectorAll('img[data-src]').forEach(i => { i.src = i.dataset.src; });
+}
+document.getElementById('thumbs').checked = !!localStorage.getItem('thumbs');
+toggleThumbs(!!localStorage.getItem('thumbs'));
+async function fb(id, v, btn) {
+  const on = btn.classList.contains('cur');
+  await api('/api/video/' + id, {user_verdict: on ? null : v});
+  btn.parentElement.querySelectorAll('button').forEach(b => { if (b.textContent === '👍' || b.textContent === '👎') b.classList.remove('cur'); });
+  if (!on) btn.classList.add('cur');
+}
+async function setStatus(id, s) {
+  await api('/api/video/' + id, {status: s});
+  document.getElementById('v-' + id).classList.add('done');
+}
+window.onJobsDone = () => location.reload();
+</script>
+{% endblock %}
