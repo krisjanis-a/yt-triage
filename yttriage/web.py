@@ -40,7 +40,23 @@ def _dur(s) -> str:
     return fmt_ts(s) if s else ""
 
 
-templates.env.filters.update(md=render_md, localtime=_localtime, dur=_dur, loads=lambda s: json.loads(s or "[]"))
+def _ago(iso: str) -> str:
+    """ISO timestamp -> '3 weeks ago'."""
+    try:
+        t = datetime.fromisoformat(iso)
+        if t.tzinfo is None:
+            t = t.astimezone()
+        days = (datetime.now(t.tzinfo) - t).total_seconds() / 86400
+    except (TypeError, ValueError):
+        return (iso or "")[:10]
+    for n, unit in ((365, "year"), (30, "month"), (7, "week"), (1, "day")):
+        if days >= n:
+            k = int(days // n)
+            return f"{k} {unit}{'s' if k > 1 else ''} ago"
+    return "today"
+
+
+templates.env.filters.update(md=render_md, localtime=_localtime, dur=_dur, ago=_ago, loads=lambda s: json.loads(s or "[]"))
 
 
 def _conn():
@@ -50,10 +66,11 @@ def _conn():
 def _ctx(request: Request, page: str, **kw) -> dict:
     c = _conn()
     counts = {r["verdict"] or "untriaged": r["n"] for r in c.execute(
-        "SELECT verdict, count(*) n FROM videos WHERE status='new' GROUP BY verdict")}
+        "SELECT verdict, count(*) n FROM videos WHERE status IN ('new','saved') GROUP BY verdict")}
+    saved_n = c.execute("SELECT count(*) FROM videos WHERE status='saved'").fetchone()[0]
     c.close()
     cfg = load_config()
-    return {"request": request, "page": page, "counts": counts, "jobs": runner.running(),
+    return {"request": request, "page": page, "counts": counts, "saved_n": saved_n, "jobs": runner.running(),
             "ai_on": llm.ai_enabled(cfg), "ai_forced": llm.ai_forced_off(), **kw}
 
 
@@ -68,6 +85,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan, title="yt-triage")
 
+AV = "coalesce(nullif((SELECT ch.thumb FROM channels ch WHERE ch.id=v.channel_id), ''), (SELECT ca.thumb FROM channel_avatars ca WHERE ca.channel_id=v.channel_id), '')"  # channel avatar URL for row v
+
 ORDERS = {"score": "v.score IS NULL, v.score DESC, v.published_at DESC",
           "newest": "v.published_at DESC", "oldest": "v.published_at ASC",
           "shortest": "v.duration_s IS NULL, v.duration_s ASC", "position": "s.position ASC"}
@@ -76,7 +95,7 @@ ORDERS = {"score": "v.score IS NULL, v.score DESC, v.published_at DESC",
 # ── pages ──
 
 @app.get("/", response_class=HTMLResponse)
-def inbox(request: Request, verdict: str = "watch", source: str = "", status: str = "new", q: str = "",
+def inbox(request: Request, verdict: str = "watch", source: str = "", status: str = "open", q: str = "",
           order: str = "score", max_min: int = 0, watched: str = "", page: int = 1):
     c = _conn()
     where, args = [], []
@@ -91,7 +110,9 @@ def inbox(request: Request, verdict: str = "watch", source: str = "", status: st
     elif verdict in db.VERDICTS:
         where.append("v.verdict=?")
         args.append(verdict)
-    if status != "all":
+    if status == "open":  # inbox default: new + saved
+        where.append("v.status IN ('new','saved')")
+    elif status != "all":
         where.append("v.status=?")
         args.append(status)
     if watched == "yes":
@@ -107,8 +128,11 @@ def inbox(request: Request, verdict: str = "watch", source: str = "", status: st
     sql = f"FROM videos v {join}" + (" WHERE " + " AND ".join(where) if where else "")
     total = c.execute("SELECT count(*) " + sql, args).fetchone()[0]
     per = 60
-    rows = c.execute(f"""SELECT v.*, (SELECT 1 FROM summaries m WHERE m.video_id=v.id) AS has_summary {sql}
-                         ORDER BY {ORDERS.get(order, ORDERS['score'])} LIMIT ? OFFSET ?""",
+    rows = c.execute(f"""SELECT v.*, (SELECT 1 FROM summaries m WHERE m.video_id=v.id) AS has_summary,
+                         coalesce(nullif((SELECT ch.thumb FROM channels ch WHERE ch.id=v.channel_id), ''), (SELECT ca.thumb FROM channel_avatars ca WHERE ca.channel_id=v.channel_id), '') AS channel_thumb,
+                         (SELECT group_concat(vs.source, char(31)) FROM video_sources vs WHERE vs.video_id=v.id) AS sources {sql}
+                         ORDER BY {"v.status='saved' DESC, " if status == "open" else ""}{ORDERS.get(order, ORDERS['score'])}
+                         LIMIT ? OFFSET ?""",
                      [*args, per, (page - 1) * per]).fetchall()
     hours = c.execute("SELECT coalesce(sum(v.duration_s),0) " + sql, args).fetchone()[0] / 3600
     playlists = c.execute("SELECT id, title, item_count FROM playlists ORDER BY title").fetchall()
@@ -127,7 +151,8 @@ def video_page(request: Request, vid: str):
     if v is None:
         raise HTTPException(404)
     ex = linkmod.extract(v["description"] or "")
-    data = dict(video=v, links=ex["links"], chapters=ex["chapters"], comments=db.comments_of(c, vid, 20),
+    av = c.execute(f"SELECT {AV} FROM videos v WHERE v.id=?", (vid,)).fetchone()[0]
+    data = dict(video=v, channel_thumb=av, links=ex["links"], chapters=ex["chapters"], comments=db.comments_of(c, vid, 20),
                 summary=db.summary_of(c, vid), sources=db.sources_of(c, vid),
                 transcript=c.execute("SELECT language, is_generated, error, snippets IS NOT NULL AS ok "
                                      "FROM transcripts WHERE video_id=?", (vid,)).fetchone())
@@ -142,7 +167,8 @@ def channels_page(request: Request):
                         (SELECT count(*) FROM videos v WHERE v.channel_id=ch.id AND v.verdict='watch') AS n_watch,
                         (SELECT count(*) FROM videos v WHERE v.channel_id=ch.id AND v.verdict='skip') AS n_skip,
                         (SELECT count(*) FROM videos v JOIN video_sources s ON s.video_id=v.id
-                           WHERE v.channel_id=ch.id AND s.source='WL') AS n_wl
+                           WHERE v.channel_id=ch.id AND s.source='WL') AS n_wl,
+                        (SELECT count(*) FROM videos v WHERE v.channel_id=ch.id AND v.verdict='summary') AS n_summary
                         FROM channels ch ORDER BY ch.priority='mute', ch.title COLLATE NOCASE""").fetchall()
     last_sync = c.execute("SELECT started, ok, error FROM runs WHERE kind='subsync' ORDER BY id DESC LIMIT 1").fetchone()
     c.close()
@@ -201,7 +227,13 @@ def subscriptions_sync():
 def playlists_page(request: Request):
     c = _conn()
     rows = c.execute("""SELECT p.*, (SELECT count(*) FROM video_sources s JOIN videos v ON v.id=s.video_id
-                        WHERE s.source=p.id AND v.verdict IS NULL) AS untriaged FROM playlists p ORDER BY title""").fetchall()
+                        WHERE s.source=p.id AND v.verdict IS NULL) AS untriaged,
+                        (SELECT s.video_id FROM video_sources s WHERE s.source=p.id ORDER BY s.position LIMIT 1) AS cover,
+                        (SELECT count(*) FROM video_sources s JOIN videos v ON v.id=s.video_id
+                           WHERE s.source=p.id AND v.verdict='watch') AS n_watch,
+                        (SELECT coalesce(sum(v.duration_s),0) FROM video_sources s JOIN videos v ON v.id=s.video_id
+                           WHERE s.source=p.id) AS secs
+                        FROM playlists p ORDER BY p.id<>'WL', title""").fetchall()
     c.close()
     cfg = load_config()
     return templates.TemplateResponse(request, "playlists.html", _ctx(
@@ -481,7 +513,7 @@ def retriage(body: dict = Body(default={})):
 def open_on_youtube(vid: str):
     """Marks the video as done when you open it on YouTube."""
     c = _conn()
-    c.execute("UPDATE videos SET status='done' WHERE id=? AND status='new'", (vid,))
+    c.execute("UPDATE videos SET status='done' WHERE id=? AND status IN ('new','saved')", (vid,))
     c.commit()
     c.close()
     return RedirectResponse(f"https://www.youtube.com/watch?v={vid}")

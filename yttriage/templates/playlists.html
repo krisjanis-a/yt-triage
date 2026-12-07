@@ -1,38 +1,81 @@
 {% extends "base.html" %}
+{% block title %}Playlists · yt-triage{% endblock %}
+{% block style %}
+  .page-h { display:flex; align-items:flex-end; gap:12px; margin:4px 0 16px; flex-wrap:wrap; }
+  .page-h h1 { font-size:28px; font-weight:700; margin:0; letter-spacing:-.4px; }
+  .page-h .sub { color:var(--muted); font-size:13px; padding-bottom:5px; }
+  .addbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px; }
+  .addbar input#url { height:38px; border-radius:var(--pill); padding:0 16px; flex:0 1 460px; min-width:280px; }
+  .note { margin:6px 0 22px; max-width:900px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:28px 16px; }
+  .pl { min-width:0; }
+  /* stacked cover */
+  .cover { position:relative; display:block; aspect-ratio:16/9; margin-top:10px; }
+  .cover::before, .cover::after { content:""; position:absolute; left:50%; transform:translateX(-50%); border-radius:var(--r) var(--r) 0 0;
+                                  background:var(--hover); }
+  .cover::before { top:-10px; width:86%; height:10px; opacity:.5; }
+  .cover::after { top:-5px; width:93%; height:5px; }
+  .cover .img { position:absolute; inset:0; border-radius:var(--r); overflow:hidden; background:linear-gradient(135deg, #3a3a3a, #1c1c1c); }
+  .cover img { width:100%; height:100%; object-fit:cover; display:none; }
+  body.thumbs .cover img { display:block; }
+  .cover .ph { position:absolute; inset:0; display:grid; place-items:center; color:#fff; opacity:.6; }
+  body.thumbs .cover .img:has(img[src]) .ph { display:none; }
+  .cover .count { position:absolute; right:8px; bottom:8px; display:flex; align-items:center; gap:4px; background:rgba(0,0,0,.8);
+                  color:#fff; font-size:12px; font-weight:500; padding:2px 6px; border-radius:4px; }
+  .cover .count svg, .cover .ph svg { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .cover:hover .img { outline:2px solid var(--fg); outline-offset:-2px; }
+  .pl h3 { margin:12px 0 4px; font-size:16px; font-weight:500; }
+  .pl h3 a { color:var(--fg); text-decoration:none; }
+  .pl .meta { color:var(--muted); font-size:12.5px; }
+  .pl .meta .sep::before { content:"•"; margin:0 5px; }
+  .pl .acts { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; --ol:color-mix(in srgb, var(--fg) 20%, transparent); }
+  .pl .acts button { font-size:12.5px; padding:4px 12px; }
+  .pl .acts button.ghost { border:1px solid var(--ol); color:var(--muted); }
+  .pl .acts button.ghost:hover { color:var(--fg); }
+{% endblock %}
 {% block main %}
-<div class="card">
-  <div class="bar">
-    <button class="primary" onclick="imp('WL')" {{ 'disabled' if not has_cookies }}>Import Watch Later</button>
-    <input id="url" placeholder="playlist URL (public, unlisted, or private with cookies)" size="50">
-    <button onclick="imp(document.getElementById('url').value)">Import playlist</button>
-  </div>
-  {% if not has_cookies %}
-  <p class="err small">No cookies file at <code>{{ cookies_file }}</code>. Watch Later and private playlists need one; see README → "Cookies".</p>
-  {% endif %}
-  <p class="muted small">Re-importing updates positions and drops videos you removed on YouTube. Importing never changes anything on YouTube.
-    New videos are not triaged automatically: use "Triage" (one LLM call per {{ 15 }} videos or so).</p>
+<div class="page-h"><h1>Playlists</h1><span class="sub">{{ rows|length }} imported</span></div>
+<div class="addbar">
+  <button class="red" onclick="imp('WL')" {{ 'disabled' if not has_cookies }}>Import Watch Later</button>
+  <input id="url" placeholder="Playlist URL (public, unlisted, or private with cookies)" onkeydown="if(event.key==='Enter')imp(this.value)">
+  <button class="primary" onclick="imp(document.getElementById('url').value)">Import playlist</button>
 </div>
-<div class="card">
-  <table class="list">
-    <tr><th>Playlist</th><th>Videos</th><th>Not triaged</th><th>Imported</th><th></th></tr>
-    {% for p in rows %}
-    <tr>
-      <td><a href="/?verdict=all&source={{ p.id|urlencode }}&order=position">{{ p.title }}</a> <span class="muted small">{{ p.id }}</span></td>
-      <td>{{ p.item_count }}</td>
-      <td>{{ p.untriaged }}</td>
-      <td class="small muted">{{ p.imported_at|localtime }}</td>
-      <td>
-        <button onclick="imp({{ p.url|tojson }}.includes('list=WL') ? 'WL' : {{ p.url|tojson }})">refresh</button>
-        {% if p.untriaged %}<button onclick="triage('{{ p.id }}', {{ p.untriaged }})">triage</button>{% endif %}
-        {% if p.id == 'WL' %}<a href="/apps/watch_later_cleanup"><button>cleanup report</button></a>
-        {% else %}<a href="/apps/learning_plan?playlist={{ p.id|urlencode }}"><button>learning plan</button></a>{% endif %}
-        <button onclick="del('{{ p.id }}', this)">remove</button>
-      </td>
-    </tr>
-    {% else %}
-    <tr><td colspan="5" class="empty">No playlists imported.</td></tr>
-    {% endfor %}
-  </table>
+{% if not has_cookies %}
+<p class="err small">No cookies file at <code>{{ cookies_file }}</code>. Watch Later and private playlists need one; see README → "Cookies".</p>
+{% endif %}
+<p class="muted small note">Re-importing updates positions and drops videos you removed on YouTube. Importing never changes anything on YouTube.
+  New videos are not triaged automatically: use "Triage" (one LLM call per 15 videos or so).</p>
+
+<div class="grid">
+{% for p in rows %}
+{% set href = '/?verdict=all&status=all&source=' ~ (p.id|urlencode) ~ '&order=position' %}
+<div class="pl" id="pl-{{ loop.index }}">
+  <a class="cover" href="{{ href }}">
+    <span class="img">
+      {% if p.cover %}<img loading="lazy" data-src="https://i.ytimg.com/vi/{{ p.cover }}/mqdefault.jpg" alt="">{% endif %}
+      <span class="ph">{% if p.id == 'WL' %}<svg viewBox="0 0 24 24" width="44" height="44"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+        {% else %}<svg viewBox="0 0 24 24" width="44" height="44"><path d="M4 6h12M4 11h12M4 16h7"/><path d="M15 14.5v5l4-2.5z"/></svg>{% endif %}</span>
+    </span>
+    <span class="count"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M4 6h12M4 11h12M4 16h7"/><path d="M15 14.5v5l4-2.5z"/></svg>{{ '{:,}'.format(p.item_count or 0) }} videos</span>
+  </a>
+  <h3><a href="{{ href }}">{{ p.title }}</a></h3>
+  <div class="meta">
+    {% if p.n_watch %}<span style="color:var(--watch)">{{ '{:,}'.format(p.n_watch) }} worth watching</span><span class="sep"></span>{% endif %}
+    {% if p.untriaged %}{{ '{:,}'.format(p.untriaged) }} not triaged<span class="sep"></span>{% endif %}
+    {% if p.secs %}{{ '{:,.0f}'.format(p.secs / 3600) }} h<span class="sep"></span>{% endif %}
+    imported {{ p.imported_at|localtime }}
+  </div>
+  <div class="acts">
+    <button class="ghost" onclick="imp({{ p.url|tojson }}.includes('list=WL') ? 'WL' : {{ p.url|tojson }})">Refresh</button>
+    {% if p.untriaged %}<button onclick="triage('{{ p.id }}', {{ p.untriaged }})">Triage</button>{% endif %}
+    {% if p.id == 'WL' %}<a href="/apps/watch_later_cleanup"><button class="ghost">Cleanup report</button></a>
+    {% else %}<a href="/apps/learning_plan?playlist={{ p.id|urlencode }}"><button class="ghost">Learning plan</button></a>{% endif %}
+    <button class="ghost" onclick="del('{{ p.id }}', this)">Remove</button>
+  </div>
+</div>
+{% else %}
+<div class="empty" style="grid-column:1/-1">No playlists imported yet. Start with your Watch Later.</div>
+{% endfor %}
 </div>
 {% endblock %}
 {% block script %}
@@ -46,8 +89,9 @@ async function triage(pid, n) {
 async function del(id, btn) {
   if (!await confirmDialog({title: 'Remove this playlist?', ok: 'Remove', danger: true,
       message: 'Removes it from yt-triage only. Nothing changes on YouTube, and you can import it again any time.'})) return;
-  await api('/api/playlists/' + encodeURIComponent(id) + '/delete'); btn.closest('tr').remove();
+  await api('/api/playlists/' + encodeURIComponent(id) + '/delete'); btn.closest('.pl').remove();
 }
 window.onJobsDone = () => location.reload();
+if (localStorage.getItem('thumbs') !== '') { document.body.classList.add('thumbs'); document.querySelectorAll('img[data-src]').forEach(i => { i.src = i.dataset.src; }); }
 </script>
 {% endblock %}
