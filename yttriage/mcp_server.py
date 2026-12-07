@@ -38,7 +38,7 @@ def search_videos(
     query: Annotated[str, Field(description="words that must all appear in title/description/channel/topics")] = "",
     verdict: Annotated[str, Field(description="watch | summary | skip | empty = any")] = "",
     source: Annotated[str, Field(description="sub = subscriptions, WL = Watch Later, or a playlist id")] = "",
-    status: Annotated[str, Field(description="new | saved | done | hidden | all")] = "new",
+    status: Annotated[str, Field(description="open = new + saved (the inbox) | new | saved | done | hidden | all")] = "open",
     channel: str = "",
     untriaged_only: bool = False,
     min_score: int | None = None,

@@ -27,11 +27,13 @@ def _row(r) -> dict[str, Any]:
     return d
 
 
-def search_videos(conn, query: str = "", verdict: str = "", source: str = "", status: str = "new",
+def search_videos(conn, query: str = "", verdict: str = "", source: str = "", status: str = "open",
                   channel: str = "", untriaged_only: bool = False, min_score: int | None = None,
                   has_summary: bool | None = None, limit: int = 50) -> dict:
     where, args = [], []
-    if status and status != "all":
+    if status == "open":  # default: what's still in the inbox (new + saved)
+        where.append("v.status IN ('new','saved')")
+    elif status and status != "all":
         where.append("v.status = ?")
         args.append(status)
     if verdict:
@@ -133,7 +135,7 @@ def save_output(conn, title: str, markdown: str, app: str = "chat") -> dict:
 
 CHAT_TOOLS = [
     {"name": "search_videos", "description": "Search the local video library (compact rows, no descriptions). "
-     "source: 'sub' (subscriptions), 'WL' (Watch Later) or a playlist id. status: new|saved|done|hidden|all.",
+     "source: 'sub' (subscriptions), 'WL' (Watch Later) or a playlist id. status: open (default: new + saved)|new|saved|done|hidden|all.",
      "input_schema": {"type": "object", "properties": {
          "query": {"type": "string"}, "verdict": {"type": "string", "enum": ["", *db.VERDICTS]},
          "source": {"type": "string"}, "status": {"type": "string"}, "channel": {"type": "string"},
