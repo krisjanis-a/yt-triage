@@ -49,4 +49,7 @@ APP = App(
             Field("goal", "Goal / context", "textarea",
                   help="e.g. 'beginner, 30 min a day, want to draw portraits in 3 months'")],
     run=run,
+    icon=('<svg viewBox="0 0 48 48"><path d="M6 40h12v-9h10v-9h10V13" fill="none" stroke="#14b8a6" stroke-width="5" '
+          'stroke-linejoin="round" stroke-linecap="round"/><path d="M38 13V5l7 3.5z" fill="#f43f5e"/>'
+          '<circle cx="11" cy="31" r="4" fill="#0ea5e9"/></svg>'),
 )

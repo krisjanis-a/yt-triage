@@ -139,7 +139,18 @@ def connect(path: Path) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+def _migrate(conn):
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(channels)")}
+    if "origin" not in cols:  # manual = added here or via CSV; youtube = came from the account sync
+        conn.execute("ALTER TABLE channels ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'")
+        conn.commit()
+    if "thumb" not in cols:  # channel avatar URL (YouTube CDN)
+        conn.execute("ALTER TABLE channels ADD COLUMN thumb TEXT NOT NULL DEFAULT ''")
+        conn.commit()
 
 
 # ── settings ──

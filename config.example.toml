@@ -13,6 +13,7 @@ max_age_days = 14             # ignore subscription videos older than this (firs
 cookies_file = "data/cookies.txt"   # Netscape cookies.txt exported from a logged-in browser (Watch Later, private playlists)
 transcript_languages = ["en"]       # preferred order; falls back to any available transcript
 comments_per_video = 10             # top comments (by relevance) loaded per video; 0 = off
+subscription_sync_hours = 24        # with a connected YouTube account: how often to sync the subscription list; 0 = off
 
 [llm]
 # provider: "anthropic" (ANTHROPIC_API_KEY in .env, or `ant auth login`)

@@ -1,16 +1,29 @@
 {% extends "base.html" %}
 {% block title %}{{ o.title }} · yt-triage{% endblock %}
 {% block main %}
+<div style="font-size:13px;margin-bottom:12px">
+  {% if o.app in apps %}<a href="/apps/{{ o.app }}" style="text-decoration:none">← {{ apps[o.app].title }}</a>
+  {% else %}<a href="/outputs" style="text-decoration:none">← Outputs</a>{% endif %}</div>
 <div class="card">
   <div class="bar">
     <h2 style="margin:0">{{ o.title }}</h2>
     <span class="spacer"></span>
     <a href="/outputs/{{ o.id }}.md"><button>Download .md</button></a>
-    <button onclick="navigator.clipboard.writeText(document.getElementById('raw').value)">Copy Markdown</button>
-    <button onclick="if(confirm('Delete?')) api('/api/outputs/{{ o.id }}/delete').then(()=>location='/apps')">Delete</button>
+    <button onclick="navigator.clipboard.writeText(document.getElementById('raw').value).then(() => toast('Markdown copied', {type:'success'}))">Copy Markdown</button>
+    <button onclick="delOutput()">Delete</button>
   </div>
-  <p class="muted small">{{ o.app }} · {{ o.created_at|localtime }}</p>
+  <p class="muted small">{{ apps[o.app].title if o.app in apps else o.app }} · {{ o.created_at|localtime }}</p>
   <div class="md">{{ o.markdown|md|safe }}</div>
   <textarea id="raw" hidden>{{ o.markdown }}</textarea>
 </div>
+{% endblock %}
+{% block script %}
+<script>
+async function delOutput() {
+  if (!await confirmDialog({title: 'Delete this document?', message: {{ o.title|tojson }} + ' will be removed. This cannot be undone.',
+      ok: 'Delete', danger: true})) return;
+  await api('/api/outputs/{{ o.id }}/delete');
+  flash('Document deleted', {type: 'success'}); location = '/outputs';
+}
+</script>
 {% endblock %}

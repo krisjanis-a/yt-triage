@@ -6,7 +6,7 @@
     what a summary covers, and what to skip. Your 👍/👎 feedback is added automatically.</p>
   <textarea id="profile" rows="18">{{ profile }}</textarea>
   <p class="bar">
-    <button class="primary" onclick="api('/api/settings/profile', {profile: document.getElementById('profile').value}).then(()=>alert('Saved'))">Save profile</button>
+    <button class="primary" onclick="api('/api/settings/profile', {profile: document.getElementById('profile').value}).then(()=>toast('Profile saved', {type:'success'}))">Save profile</button>
     <button onclick="retriage()" title="Clears model verdicts on unwatched videos (keeps manual ones) and triages again">Re-triage unwatched with new profile</button>
   </p>
 </div>
@@ -34,8 +34,10 @@
 {% block script %}
 <script>
 async function retriage() {
-  if (!confirm('Re-triage all unwatched videos? This costs LLM calls (~1 per 15 videos).')) return;
-  const r = await api('/api/retriage', {start: true}); hadRunning = true; alert(`Cleared ${r.cleared}; triage started.`);
+  if (!await confirmDialog({title: 'Re-triage all unwatched videos?', ok: 'Re-triage',
+      message: 'Clears AI verdicts on unwatched videos (your 👍/👎 stay) and triages them again. Costs about 1 LLM call per 15 videos.'})) return;
+  const r = await api('/api/retriage', {start: true}); kick();
+  toast(`Cleared ${r.cleared} verdicts; triage started.`, {type: 'success'});
 }
 </script>
 {% endblock %}

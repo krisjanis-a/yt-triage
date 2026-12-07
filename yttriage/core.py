@@ -68,6 +68,53 @@ def import_subscriptions(conn, data: bytes) -> int:
     return n
 
 
+def sync_subscriptions(conn, cfg: dict) -> dict:
+    """Mirror the signed-in account's subscriptions: add new ones, drop channels the sync added that are no longer
+    subscribed. Channels added by hand or via CSV are never removed. Read-only towards YouTube."""
+    from .youtube import oauth
+    token = oauth.access_token(cfg)
+    with http() as c:
+        me = dataapi.my_channel(c, token)
+        subs = dataapi.my_subscriptions(c, token)
+    oauth.set_info(cfg, channel_title=me[1] if me else "(no channel)", last_sync=db.now())
+    if not subs:
+        raise RuntimeError("YouTube returned no subscriptions; nothing changed (is it the right Google account?)")
+    ids = {cid for cid, _, _ in subs}
+    added = 0
+    for cid, title, thumb in subs:
+        cur = conn.execute("INSERT OR IGNORE INTO channels(id, title, added_at, origin, thumb) "
+                           "VALUES(?,?,?,'youtube',?)", (cid, title, db.now(), thumb))
+        added += cur.rowcount
+        if not cur.rowcount:  # already followed (e.g. from the CSV): now managed by the sync
+            conn.execute("UPDATE channels SET origin='youtube', title=CASE WHEN title='' THEN ? ELSE title END, "
+                         "thumb=CASE WHEN ?<>'' THEN ? ELSE thumb END WHERE id=?", (title, thumb, thumb, cid))
+    synced = [r["id"] for r in conn.execute("SELECT id FROM channels WHERE origin='youtube'")]
+    gone = [cid for cid in synced if cid not in ids]
+    out = {"subscriptions": len(subs), "added": added, "removed": 0}
+    # guard against a partial/odd response wiping the list: large drops need a manual look
+    if len(gone) > max(10, len(synced) * 0.3):
+        out["removal_skipped"] = len(gone)
+        log.warning("subscription sync: %d channels would be removed; skipped for safety", len(gone))
+    elif gone:
+        conn.executemany("DELETE FROM channels WHERE id=?", [(g,) for g in gone])
+        out["removed"] = len(gone)
+    conn.commit()
+    return out
+
+
+def fill_channel_thumbs(conn) -> int:
+    """Fetch avatars for channels that have none (added by hand / CSV). Needs the API key; 1 unit per 50."""
+    key = youtube_api_key()
+    ids = [r["id"] for r in conn.execute("SELECT id FROM channels WHERE thumb=''")]
+    if not key or not ids:
+        return 0
+    with http() as c:
+        thumbs = dataapi.channel_thumbs(c, key, ids)
+    conn.executemany("UPDATE channels SET thumb=? WHERE id=?", [(u, cid) for cid, u in thumbs.items() if u])
+    conn.commit()
+    return len(thumbs)
+
+
 # ── subscriptions polling (RSS, no quota) ──
 
 def poll_subscriptions(conn, cfg: dict) -> dict:

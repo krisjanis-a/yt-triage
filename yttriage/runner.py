@@ -1,5 +1,6 @@
 """Background jobs (one thread each, one at a time per key) and the scheduled poll cycle."""
 import logging
+import re
 import threading
 import time
 import traceback
@@ -23,7 +24,7 @@ def start(key: str, label: str, fn, *args) -> bool:
         if JOBS.get(key, {}).get("state") == "running":
             return False
         job = JOBS[key] = {"label": label, "state": "running", "progress": "", "result": None, "error": None,
-                           "started": time.time()}
+                           "summary": "", "started": time.time(), "finished": None}
 
     def progress(msg: str):
         job["progress"] = msg
@@ -33,23 +34,82 @@ def start(key: str, label: str, fn, *args) -> bool:
         run_id = db.start_run(c, key.split(":")[0])
         try:
             job["result"] = fn(c, load_config(), progress, *args)
-            job["state"] = "done"
+            job["summary"], warning = _summary(job["result"])
+            job["state"], job["error"] = ("warning", warning) if warning else ("done", None)
             db.finish_run(c, run_id, True, str(job["result"])[:500])
         except Exception as e:  # noqa: BLE001 - surface any failure in the UI
             log.error("job %s failed: %s\n%s", key, e, traceback.format_exc())
-            job["state"], job["error"] = "error", f"{type(e).__name__}: {e}"
+            job["state"], job["error"] = "error", _message(e)
             db.finish_run(c, run_id, False, error=job["error"][:500])
         finally:
+            job["finished"] = time.time()
             c.close()
 
     threading.Thread(target=target, daemon=True, name=f"job-{key}").start()
     return True
 
 
+def _message(e: Exception) -> str:
+    """User-facing error text: our own errors read as plain sentences; unexpected ones keep their type."""
+    from . import llm
+    if type(e).__name__ in ("DownloadError", "ExtractorError"):  # yt-dlp: "ERROR: [youtube:tab] PLxx: message"
+        msg = re.sub(r"^(ERROR:\s*)?(\[[^\]]+\]\s*)?[\w-]+:\s*", "", str(e)).strip()
+        msg = re.split(r"\. If you are not downloading private content|; please report this issue", msg)[0]
+        if "require authentication" in msg or "does not exist" in msg:
+            return ("YouTube: playlist not found or not accessible. Check the URL; private playlists need the cookies "
+                    "file of the account that owns them.")
+        return f"YouTube: {msg.rstrip('.')}."
+    if isinstance(e, (RuntimeError, ValueError, llm.LLMError)) and type(e).__name__ not in ("NotImplementedError",):
+        return str(e) or type(e).__name__
+    return f"{type(e).__name__}: {e}"
+
+
+def _plural(n, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def _summary(r) -> tuple[str, str | None]:
+    """(one-line result, warning or None) for the activity panel."""
+    if not isinstance(r, dict):
+        return "", None
+    parts, warns = [], []
+    if "poll" in r:
+        p = r["poll"]
+        parts.append(f"{_plural(p.get('new', 0), 'new video')} from {_plural(p.get('channels', 0), 'channel')}")
+        if p.get("errors"):
+            warns.append(f"{_plural(len(p['errors']) if isinstance(p['errors'], list) else p['errors'], 'channel')} failed to load")
+        r = r.get("triage") or {}
+    if "subscriptions" in r:
+        parts.append(f"{_plural(r['subscriptions'], 'subscription')}: {r['added']} added, {r['removed']} removed")
+        if r.get("removal_skipped"):
+            warns.append(f"{r['removal_skipped']} channels look unsubscribed; not removed automatically "
+                         "(unusually many). Check the Channels page.")
+    if "output" in r:
+        parts.append(f"Saved “{r.get('output_title', 'document')}” to Outputs")
+    if "items" in r:
+        parts.append(f"{r.get('title') or 'Playlist'}: {_plural(r['items'], 'video')}, {r.get('new', 0)} new, "
+                     f"{r.get('removed', 0)} removed")
+    if "triaged" in r:
+        parts.append(f"{r['triaged']} triaged by AI, {r.get('by_rule', 0)} by rules")
+        if r.get("ai_off"):
+            warns.append("Triage stopped: AI is switched off")
+        elif r.get("errors"):
+            warns.append(f"{_plural(r['errors'], 'triage batch')} failed: {r.get('last_error', '')}")
+    return " · ".join(parts), "\n".join(warns) or None
+
+
+def dismiss(key: str | None = None):
+    """Forget finished jobs (one, or all when key is None)."""
+    with _lock:
+        for k in [k for k in JOBS if (key is None or k == key) and JOBS[k]["state"] != "running"]:
+            del JOBS[k]
+
+
 def running() -> list[dict]:
+    """Running jobs, errors/warnings until dismissed, and successes from the last 10 minutes."""
     cutoff = time.time() - 600
     return [{"key": k, **{x: v for x, v in j.items() if x != "result"}} for k, j in JOBS.items()
-            if j["state"] == "running" or j["started"] > cutoff]
+            if j["state"] in ("running", "error", "warning") or (j["finished"] or j["started"]) > cutoff]
 
 
 # ── job bodies ──
@@ -57,6 +117,10 @@ def running() -> list[dict]:
 def cycle(c, cfg, progress) -> dict:
     progress("checking subscriptions")
     out = {"poll": core.poll_subscriptions(c, cfg)}
+    try:
+        core.fill_channel_thumbs(c)
+    except Exception as e:  # noqa: BLE001 - avatars are cosmetic
+        log.warning("channel avatars: %s", e)
     if cfg["triage"]["auto"]:
         progress("triaging new videos")
         out["triage"] = triage.run(c, cfg, progress=progress)
@@ -67,8 +131,18 @@ def triage_job(c, cfg, progress, limit=None, ids=None) -> dict:
     return triage.run(c, cfg, limit=limit, video_ids=ids, progress=progress)
 
 
+def subsync_job(c, cfg, progress) -> dict:
+    progress("reading your subscriptions")
+    out = core.sync_subscriptions(c, cfg)
+    try:
+        core.fill_channel_thumbs(c)
+    except Exception as e:  # noqa: BLE001 - avatars are cosmetic
+        log.warning("channel avatars: %s", e)
+    return out
+
+
 def import_job(c, cfg, progress, url: str) -> dict:
-    progress("reading playlist (Watch Later with 2000+ videos takes a few minutes)")
+    progress("reading playlist (large lists take a few minutes)")
     return core.import_playlist(c, cfg, url)
 
 
@@ -84,7 +158,20 @@ def app_job(c, cfg, progress, name: str, params: dict) -> dict:
     app = registry()[name]
     progress(f"running {app.title}")
     title, md = app.run(c, cfg, params)
-    return {"output": db.save_output(c, name, title, md, params)}
+    return {"output": db.save_output(c, name, title, md, params), "output_title": title}
+
+
+def _maybe_sync_subscriptions(cfg):
+    from .youtube import oauth
+    if not (oauth.configured() and oauth.status(cfg)["connected"]) or oauth.status(cfg)["error"]:
+        return
+    c = conn()
+    last = c.execute("SELECT started FROM runs WHERE kind='subsync' ORDER BY id DESC LIMIT 1").fetchone()
+    c.close()
+    hours = float(cfg["youtube"]["subscription_sync_hours"])
+    if hours > 0 and (last is None or datetime.fromisoformat(last["started"]) <
+                      datetime.now(timezone.utc) - timedelta(hours=hours)):
+        start("subsync", "Sync subscriptions", subsync_job)
 
 
 def scheduler(stop: threading.Event):
@@ -99,7 +186,8 @@ def scheduler(stop: threading.Event):
             due = last is None or datetime.fromisoformat(last["started"]) < datetime.now(timezone.utc) - timedelta(
                 minutes=float(cfg["general"]["poll_interval_minutes"]))
             if due:
-                start("cycle", "Check subscriptions + triage", cycle)
+                start("cycle", "Check subscriptions", cycle)
+            _maybe_sync_subscriptions(cfg)
         except Exception:  # noqa: BLE001 - never kill the scheduler
             log.exception("scheduler error")
         stop.wait(60)

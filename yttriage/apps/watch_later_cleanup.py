@@ -1,8 +1,9 @@
-"""Cleanup report for a playlist (Watch Later first of all): what to drop, what is a duplicate, what is
-unavailable. No LLM call; uses the triage verdicts. Read-only: removing videos on YouTube stays manual."""
+"""Watch Later cleanup report: what to drop, what is a duplicate, what is unavailable, hours saved.
+No LLM call; uses the triage verdicts. Read-only: removing videos on YouTube stays manual."""
 from collections import Counter
 
-from . import App, Field
+from .. import db
+from . import App
 
 
 def _line(r) -> str:
@@ -12,12 +13,12 @@ def _line(r) -> str:
 
 
 def run(conn, cfg, params: dict) -> tuple[str, str]:
-    pid = params["playlist"]
+    pid = db.WATCH_LATER
     pl = conn.execute("SELECT * FROM playlists WHERE id=?", (pid,)).fetchone()
     rows = conn.execute("""SELECT v.* FROM video_sources s JOIN videos v ON v.id=s.video_id WHERE s.source=?
                            ORDER BY s.position""", (pid,)).fetchall()
     if not rows:
-        raise ValueError("playlist is empty or not imported")
+        raise ValueError("Watch Later is not imported yet: Playlists → Import Watch Later")
     by = {k: [r for r in rows if r["verdict"] == k] for k in ("watch", "summary", "skip")}
     untriaged = [r for r in rows if r["verdict"] is None]
     gone = [r for r in rows if r["title"] in ("[Deleted video]", "[Private video]") or not r["title"]]
@@ -46,11 +47,14 @@ def run(conn, cfg, params: dict) -> tuple[str, str]:
 
 
 APP = App(
-    name="playlist_cleanup",
-    title="Playlist cleanup report",
-    description="What to drop from Watch Later (or any playlist), duplicates, deleted videos, hours saved. "
-                "No LLM cost. Removal on YouTube is up to you.",
-    fields=[Field("playlist", "Playlist", "playlist", default="WL")],
+    name="watch_later_cleanup",
+    title="Watch Later cleanup",
+    description="What to drop from Watch Later, duplicates, deleted videos and the hours you'd save. Uses the "
+                "triage verdicts, no LLM cost. Removing videos on YouTube is up to you.",
+    fields=[],
     run=run,
     uses_llm=False,
+    icon=('<svg viewBox="0 0 48 48"><circle cx="21" cy="22" r="15" fill="#f59e0b"/>'
+          '<path d="M21 13v9l6 4" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>'
+          '<circle cx="35" cy="35" r="10" fill="#ef4444"/><path d="M30 35h10" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/></svg>'),
 )

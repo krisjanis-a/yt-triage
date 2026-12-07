@@ -29,6 +29,7 @@ def main():
     ip.add_argument("url")
     s = sub.add_parser("import-subs", help="import Google Takeout subscriptions.csv or OPML")
     s.add_argument("file")
+    sub.add_parser("sync-subs", help="sync subscriptions from the connected YouTube account")
     a = sub.add_parser("add-channel", help="follow a channel (@handle, URL or UC id)")
     a.add_argument("url")
     a.add_argument("--priority", default="normal", choices=["always", "normal", "mute"])
@@ -65,6 +66,8 @@ def main():
     elif args.cmd == "import-subs":
         with open(args.file, "rb") as f:
             out = {"added": core.import_subscriptions(conn, f.read())}
+    elif args.cmd == "sync-subs":
+        out = core.sync_subscriptions(conn, cfg)
     elif args.cmd == "add-channel":
         out = dict(zip(("id", "title"), core.add_channel(conn, cfg, args.url, args.priority)))
     elif args.cmd == "ai":

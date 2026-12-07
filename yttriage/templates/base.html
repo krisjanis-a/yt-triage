@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}yt-triage{% endblock %}</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --fg:#1c1f24; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; --badge:#eef2ff;
           --watch:#16a34a; --summary:#ca8a04; --skip:#6b7280; }
@@ -39,12 +40,55 @@
   .md h2 { font-size:16px; margin:18px 0 6px; } .md h3 { font-size:14.5px; margin:14px 0 4px; }
   .md table { border-collapse:collapse; } .md td, .md th { border:1px solid var(--line); padding:3px 8px; }
   .md code { background:var(--badge); padding:0 4px; border-radius:3px; }
-  #jobs { font-size:12.5px; }
   #ai { font-weight:600; min-width:7.5em; }
   #ai.on { background:var(--watch); border-color:var(--watch); color:#fff; }
   #ai.off { background:#dc2626; border-color:#dc2626; color:#fff; }
   #ai-banner { background:#dc2626; color:#fff; text-align:center; padding:3px; font-size:12.5px; }
-  #jobs .job { margin-left:10px; }
+  /* activity chip + panel */
+  .act { position:relative; }
+  .chip { display:inline-flex; align-items:center; gap:6px; max-width:340px; padding:4px 10px; border-radius:999px;
+          font-size:12.5px; border:1px solid var(--line); background:var(--card); color:var(--muted); }
+  .chip .txt { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .chip.running { color:var(--fg); }
+  .chip.error { color:#fff; background:#dc2626; border-color:#dc2626; }
+  .chip.warning { color:#fff; background:#d97706; border-color:#d97706; }
+  .chip.done { color:var(--watch); }
+  .chip[hidden] { display:none; }
+  .spin { width:11px; height:11px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%;
+          animation:spin .8s linear infinite; flex:none; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .panel { position:absolute; right:0; top:calc(100% + 8px); width:400px; max-height:70vh; overflow:auto; z-index:10;
+           background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.25); }
+  .panel-head { display:flex; align-items:center; padding:10px 12px; border-bottom:1px solid var(--line); font-weight:600; }
+  .panel-head button { margin-left:auto; font-size:12px; font-weight:400; }
+  .jobcard { display:grid; grid-template-columns:18px 1fr auto; gap:4px 8px; padding:10px 12px; border-bottom:1px solid var(--line); }
+  .jobcard:last-child { border-bottom:0; }
+  .jobcard .ico { padding-top:1px; }
+  .jobcard .title { font-weight:600; font-size:13px; }
+  .jobcard .meta { color:var(--muted); font-size:12px; }
+  .jobcard .msg { grid-column:2 / 4; font-size:12.5px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .jobcard.error .msg { color:#dc2626; background:rgba(220,38,38,.08); border-radius:6px; padding:6px 8px; }
+  .jobcard.warning .msg { color:#b45309; background:rgba(217,119,6,.1); border-radius:6px; padding:6px 8px; }
+  .x { border:0; background:none; color:var(--muted); font-size:16px; line-height:1; padding:0 2px; }
+  .x:hover { color:var(--fg); }
+  /* toasts */
+  #toasts { position:fixed; right:16px; bottom:16px; display:flex; flex-direction:column; gap:8px; z-index:20; }
+  .toast { display:flex; gap:10px; align-items:flex-start; width:360px; padding:10px 12px; border-radius:8px;
+           background:var(--card); border:1px solid var(--line); border-left:4px solid var(--accent);
+           box-shadow:0 6px 20px rgba(0,0,0,.2); font-size:13px; animation:tin .18s ease-out; }
+  .toast.success { border-left-color:var(--watch); } .toast.error { border-left-color:#dc2626; }
+  .toast.warning { border-left-color:#d97706; }
+  .toast .body { flex:1; overflow-wrap:anywhere; } .toast .body b { display:block; margin-bottom:2px; }
+  .toast.out { opacity:0; transform:translateY(6px); transition:.2s; }
+  @keyframes tin { from { opacity:0; transform:translateY(6px); } }
+  /* confirm dialog */
+  dialog.confirm { border:1px solid var(--line); border-radius:12px; padding:0; width:min(420px, 92vw);
+                   background:var(--card); color:var(--fg); box-shadow:0 20px 50px rgba(0,0,0,.35); }
+  dialog.confirm::backdrop { background:rgba(0,0,0,.45); }
+  dialog.confirm h3 { margin:0; padding:16px 18px 6px; font-size:15px; }
+  dialog.confirm p { margin:0; padding:0 18px 16px; color:var(--muted); line-height:1.5; }
+  dialog.confirm .actions { display:flex; justify-content:flex-end; gap:8px; padding:12px 18px; border-top:1px solid var(--line); }
+  button.danger { background:#dc2626; border-color:#dc2626; color:#fff; }
   .empty { color:var(--muted); padding:40px; text-align:center; }
   {% block style %}{% endblock %}
 </style>
@@ -63,7 +107,13 @@
       <a href="/settings" class="{{ 'on' if page=='settings' }}">Settings</a>
     </nav>
     <span class="spacer"></span>
-    <span id="jobs"></span>
+    <span class="act">
+      <button id="chip" class="chip" hidden onclick="togglePanel(event)" aria-haspopup="true" aria-expanded="false"></button>
+      <div id="panel" class="panel" hidden>
+        <div class="panel-head">Activity <button onclick="dismissJob()">Clear finished</button></div>
+        <div id="joblist"></div>
+      </div>
+    </span>
     <button onclick="runNow(this)" title="Check subscriptions for new videos, then triage them">Check now</button>
     <button id="ai" class="{{ 'on' if ai_on else 'off' }}" onclick="toggleAI()"
       title="AI kill switch: one click stops all AI (triage, summaries, apps, chat, MCP) on its next request">
@@ -73,14 +123,55 @@
 <div id="ai-banner" {% if ai_on %}hidden{% endif %}>AI is switched off: no model requests, no MCP access.
   Rules, polling and imports keep running.{% if ai_forced %} Forced by YTTRIAGE_AI_OFF.{% endif %}</div>
 <main>{% block main %}{% endblock %}</main>
+<div id="toasts" aria-live="polite"></div>
+<dialog class="confirm" id="confirm">
+  <form method="dialog">
+    <h3 id="cf-title"></h3><p id="cf-msg"></p>
+    <div class="actions"><button value="cancel" id="cf-cancel"></button><button value="ok" id="cf-ok"></button></div>
+  </form>
+</dialog>
 <script>
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+// ── toasts ── toast('Saved') · toast('Failed', {type:'error', title:'Import'}) · flash(...) survives a reload
+function toast(msg, {type = 'info', title = '', ms} = {}) {
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  el.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  el.innerHTML = `<div class="body">${title ? `<b>${esc(title)}</b>` : ''}${esc(msg)}</div><button class="x" aria-label="Close">×</button>`;
+  const close = () => { el.classList.add('out'); setTimeout(() => el.remove(), 200); };
+  el.querySelector('.x').onclick = close;
+  document.getElementById('toasts').append(el);
+  setTimeout(close, ms ?? (type === 'error' ? 10000 : 4000));
+}
+function flash(msg, opts) { sessionStorage.setItem('flash', JSON.stringify([msg, opts || {}])); }
+(() => { const f = sessionStorage.getItem('flash'); if (f) { sessionStorage.removeItem('flash'); toast(...JSON.parse(f)); } })();
+
+// ── confirm dialog ── if (!await confirmDialog({title, message, ok:'Delete', danger:true})) return;
+function confirmDialog({title, message = '', ok = 'Confirm', cancel = 'Cancel', danger = false}) {
+  const d = document.getElementById('confirm');
+  document.getElementById('cf-title').textContent = title;
+  document.getElementById('cf-msg').textContent = message;
+  const okBtn = document.getElementById('cf-ok');
+  okBtn.textContent = ok; okBtn.className = danger ? 'danger' : 'primary';
+  document.getElementById('cf-cancel').textContent = cancel;
+  d.returnValue = '';
+  d.showModal(); (danger ? document.getElementById('cf-cancel') : okBtn).focus();  // Enter never confirms a destructive action
+  return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'ok'), {once: true}));
+}
+
 async function api(url, body) {
   const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) { alert(data.detail || ('Error ' + r.status)); throw new Error(data.detail); }
+  if (!r.ok) {
+    const msg = typeof data.detail === 'string' ? data.detail : `Request failed (${r.status})`;
+    toast(msg, {type: 'error', title: 'Something went wrong'});
+    throw new Error(msg);
+  }
   return data;
 }
-function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+// ── AI kill switch ──
 let aiOn = {{ 'true' if ai_on else 'false' }};
 function showAI(on) {
   aiOn = on;
@@ -90,27 +181,101 @@ function showAI(on) {
 }
 async function toggleAI() {
   const want = !aiOn;  // switching off never asks; switching back on does
-  if (want && !confirm('Switch AI back on?')) return;
+  if (want && !await confirmDialog({title: 'Switch AI back on?', ok: 'Switch on',
+      message: 'Triage, summaries, chat and MCP access resume on their next request.'})) return;
   const r = await api('/api/ai', {on: want}).catch(() => null);
-  if (r) showAI(r.ai_on);
+  if (r) { showAI(r.ai_on); toast(r.ai_on ? 'AI is on' : 'AI is off: no model requests, no MCP access', {type: r.ai_on ? 'success' : 'warning'}); }
 }
-let hadRunning = false;
+
+// ── activity ──
+const ICON = {running: '<span class="spin"></span>', done: '✓', error: '⚠', warning: '⚠'};
+const PAGE_LOADED = Date.now() / 1000;
+let jobs = [], seen = null, hadRunning = false, pollTimer = null;
+function ago(t) {
+  const s = Math.max(0, Math.round(Date.now() / 1000 - t));
+  return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : Math.floor(s / 3600) + ' h ago';
+}
+function dur(j) { const s = Math.round((j.finished || Date.now() / 1000) - j.started); return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's'; }
+function renderJobs() {
+  const chip = document.getElementById('chip');
+  const run = jobs.filter(j => j.state === 'running'), err = jobs.filter(j => j.state === 'error'),
+        warn = jobs.filter(j => j.state === 'warning');
+  chip.hidden = !jobs.length;
+  let cls = 'done', html = '✓ <span class="txt">All done</span>';
+  if (run.length) {
+    const j = run[0];
+    cls = 'running';
+    html = `<span class="spin"></span><span class="txt">${esc(j.label)}${j.progress ? ' · ' + esc(j.progress) : ''}</span>` +
+           (run.length > 1 ? ` <b>+${run.length - 1}</b>` : '');
+  } else if (err.length) {
+    cls = 'error'; html = `⚠ <span class="txt">${err.length === 1 ? esc(err[0].label) + ' failed' : err.length + ' jobs failed'}</span>`;
+  } else if (warn.length) {
+    cls = 'warning'; html = `⚠ <span class="txt">${warn.length === 1 ? esc(warn[0].label) + ': needs attention' : warn.length + ' warnings'}</span>`;
+  }
+  chip.className = 'chip ' + cls; chip.innerHTML = html;
+  chip.title = 'Show activity';
+  const order = {running: 0, error: 1, warning: 2, done: 3};
+  document.getElementById('joblist').innerHTML = jobs.length ? [...jobs]
+    .sort((a, b) => order[a.state] - order[b.state] || b.started - a.started)
+    .map(j => `<div class="jobcard ${j.state}">
+      <span class="ico">${ICON[j.state] || ''}</span>
+      <div><div class="title">${esc(j.label)}</div>
+        <div class="meta">${j.state === 'running' ? 'running for ' + dur(j) : (j.state === 'done' ? 'finished ' : j.state === 'error' ? 'failed ' : 'finished ') + ago(j.finished || j.started) + ' · took ' + dur(j)}</div></div>
+      ${j.state === 'running' ? '<span></span>' : `<button class="x" title="Dismiss" onclick="dismissJob(${esc(JSON.stringify(j.key))})">×</button>`}
+      ${j.state === 'running' && j.progress ? `<div class="msg muted">${esc(j.progress)}</div>` : ''}
+      ${j.summary ? `<div class="msg">${esc(j.summary)}</div>` : ''}
+      ${j.error ? `<div class="msg">${esc(j.error)}</div>` : ''}
+    </div>`).join('') : '<div class="empty" style="padding:24px">No recent activity</div>';
+}
+function notifyFinished(prev, willReload) {
+  for (const j of jobs) {
+    const k = j.key + j.started;
+    if (j.state === 'running') continue;
+    // finished since the last poll: either we saw it running, or it started and ended between two polls
+    if (!(prev[k] === 'running' || (!(k in prev) && j.finished > PAGE_LOADED))) continue;
+    const opts = {title: j.label + (j.state === 'error' ? ' failed' : j.state === 'warning' ? ': needs attention' : ' finished'),
+                  type: j.state === 'error' ? 'error' : j.state === 'warning' ? 'warning' : 'success'};
+    const msg = j.error || j.summary || 'Done';
+    if (willReload) flash(msg, opts); else toast(msg, opts);
+  }
+}
+function togglePanel(e) {
+  e.stopPropagation();
+  const p = document.getElementById('panel'), open = p.hidden;
+  p.hidden = !open; document.getElementById('chip').setAttribute('aria-expanded', open);
+}
+document.addEventListener('click', e => { if (!e.target.closest('.act')) document.getElementById('panel').hidden = true; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.getElementById('panel').hidden = true; });
+async function dismissJob(key) {
+  const r = await api('/api/jobs/dismiss', key ? {key} : {});
+  jobs = r.jobs; renderJobs();
+}
 async function pollJobs() {
   try {
     const s = await (await fetch('/api/state')).json();
     if (s.ai_on !== aiOn) showAI(s.ai_on);
-    const el = document.getElementById('jobs');
-    const run = s.jobs.filter(j => j.state === 'running');
-    el.innerHTML = s.jobs.map(j => `<span class="job ${j.state === 'error' ? 'err' : j.state === 'done' ? 'ok' : 'muted'}"
-      title="${esc(j.error || j.progress)}">${j.state === 'running' ? '⏳' : j.state === 'done' ? '✓' : '⚠'} ${esc(j.label)}
-      ${j.state === 'running' && j.progress ? '— ' + esc(j.progress) : ''}${j.error ? ': ' + esc(j.error.slice(0, 120)) : ''}</span>`).join('');
-    if (hadRunning && !run.length && window.onJobsDone) window.onJobsDone();
-    hadRunning = run.length > 0;
+    jobs = s.jobs;
+    const now = Object.fromEntries(jobs.map(j => [j.key + j.started, j.state]));
+    const run = jobs.some(j => j.state === 'running');
+    const willReload = !!(hadRunning && !run && window.onJobsDone);
+    if (seen) notifyFinished(seen, willReload);
+    seen = now;
+    renderJobs();
+    if (willReload) window.onJobsDone();
+    hadRunning = run;
   } catch (e) {}
-  setTimeout(pollJobs, hadRunning ? 2000 : 8000);
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(pollJobs, hadRunning ? 2000 : 8000);
 }
+// call after starting a job: shows it right away and polls fast until it ends
+function kick() { hadRunning = true; clearTimeout(pollTimer); pollTimer = setTimeout(pollJobs, 250); }
 pollJobs();
-async function runNow(btn) { btn.disabled = true; await api('/api/run'); hadRunning = true; setTimeout(() => btn.disabled = false, 3000); }
+async function runNow(btn) {
+  btn.disabled = true;
+  const r = await api('/api/run').catch(() => null);
+  if (r && !r.started) toast('A check is already running');
+  kick(); setTimeout(() => btn.disabled = false, 3000);
+}
 </script>
 {% block script %}{% endblock %}
 </body>

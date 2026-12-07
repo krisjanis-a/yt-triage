@@ -37,4 +37,8 @@ APP = App(
     fields=[Field("days", "Days back", "select", ["1", "3", "7"], default="1")],
     run=run,
     uses_llm=False,
+    icon=('<svg viewBox="0 0 48 48"><rect x="6" y="9" width="30" height="32" rx="5" fill="#8b5cf6"/>'
+          '<path d="M36 17h4a3 3 0 0 1 3 3v16a5 5 0 0 1-5 5h-6" fill="#c4b5fd"/>'
+          '<rect x="11" y="15" width="20" height="7" rx="2" fill="#fff"/>'
+          '<path d="M11 28h20M11 34h13" stroke="#ede9fe" stroke-width="3" stroke-linecap="round"/></svg>'),
 )

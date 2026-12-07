@@ -23,8 +23,9 @@
       <td class="small muted">{{ p.imported_at|localtime }}</td>
       <td>
         <button onclick="imp({{ p.url|tojson }}.includes('list=WL') ? 'WL' : {{ p.url|tojson }})">refresh</button>
-        {% if p.untriaged %}<button onclick="triage('{{ p.id }}')">triage</button>{% endif %}
-        <a href="/apps?playlist={{ p.id|urlencode }}"><button>apps…</button></a>
+        {% if p.untriaged %}<button onclick="triage('{{ p.id }}', {{ p.untriaged }})">triage</button>{% endif %}
+        {% if p.id == 'WL' %}<a href="/apps/watch_later_cleanup"><button>cleanup report</button></a>
+        {% else %}<a href="/apps/learning_plan?playlist={{ p.id|urlencode }}"><button>learning plan</button></a>{% endif %}
         <button onclick="del('{{ p.id }}', this)">remove</button>
       </td>
     </tr>
@@ -36,13 +37,15 @@
 {% endblock %}
 {% block script %}
 <script>
-async function imp(url) { if (!url) return; await api('/api/playlists/import', {url}); hadRunning = true; }
-async function triage(pid) {
-  if (!confirm('Triage all untriaged videos? (LLM cost; ~1 call per 15 videos)')) return;
-  await api('/api/triage', {source: pid}); hadRunning = true;
+async function imp(url) { if (!url) return; await api('/api/playlists/import', {url}); kick(); }
+async function triage(pid, n) {
+  if (!await confirmDialog({title: `Triage ${n ? n.toLocaleString() + ' ' : ''}untriaged videos?`, ok: 'Start triage',
+      message: `Uses about ${n ? Math.ceil(n / 15).toLocaleString() : '1 per 15 videos'} LLM calls. Rules (muted channels, Shorts, length) are applied first for free.`})) return;
+  await api('/api/triage', {source: pid}); kick();
 }
 async function del(id, btn) {
-  if (!confirm('Remove this playlist from yt-triage? (Nothing changes on YouTube.)')) return;
+  if (!await confirmDialog({title: 'Remove this playlist?', ok: 'Remove', danger: true,
+      message: 'Removes it from yt-triage only. Nothing changes on YouTube, and you can import it again any time.'})) return;
   await api('/api/playlists/' + encodeURIComponent(id) + '/delete'); btn.closest('tr').remove();
 }
 window.onJobsDone = () => location.reload();

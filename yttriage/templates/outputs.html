@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Outputs · yt-triage{% endblock %}
+{% block main %}
+<div style="font-size:13px;margin-bottom:12px"><a href="/apps" style="text-decoration:none">← Apps</a></div>
+<div class="card">
+  <strong>Outputs</strong> <span class="muted small">documents saved by mini-apps, chat and MCP</span>
+  <table class="list" style="margin-top:6px">
+    <tr><th>Title</th><th>From</th><th>Created</th><th></th></tr>
+    {% for o in outputs %}
+    <tr><td><a href="/outputs/{{ o.id }}">{{ o.title }}</a></td>
+      <td class="small muted">{% if o.app in apps %}<a href="/apps/{{ o.app }}">{{ apps[o.app].title }}</a>{% else %}{{ o.app }}{% endif %}</td>
+      <td class="small muted">{{ o.created_at|localtime }}</td><td><a href="/outputs/{{ o.id }}.md" class="small">.md</a></td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Nothing yet.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

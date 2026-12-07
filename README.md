@@ -40,6 +40,21 @@ less and is usually good enough for this task.
 No billing account is needed. Without a key, Watch Later metadata comes from yt-dlp, which is slow for thousands of
 videos, and comments are not available.
 
+### Subscription sync (optional, automatic)
+Connect your YouTube account once and the subscription list syncs every 24 h (new subscriptions added, unsubscribed
+channels removed; channels you added by hand are kept). Without it, import `subscriptions.csv` from Google Takeout.
+1. Google Cloud → **Google Auth Platform** (same project as the API key): Branding (app name, your email), Audience →
+   External, Data access → add `.../auth/youtube.readonly`.
+2. Audience → **Publish app**. In "Testing" mode Google expires the sign-in after 7 days. When you connect, Google shows
+   "app not verified": expected for a personal app (Advanced → continue).
+3. Clients → Create client → **Web application**, authorized redirect URI `http://127.0.0.1:8792/oauth/callback`.
+4. Put the client ID/secret in `.env` (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`), restart, then
+   Channels → **Connect YouTube account**.
+
+The sign-in is read-only (`youtube.readonly`), stored in `data/google_oauth.json` (owner-only permissions), used only
+by the core for the subscription list, and never given to the LLM. Disconnect revokes it at Google. It cannot read
+Watch Later: the API has returned it empty since 2016, so that still uses cookies.
+
 ### Cookies (Watch Later and private playlists)
 YouTube offers no API for Watch Later, so yt-dlp reads it with your login cookies. Chrome/Edge encrypt their cookie
 store in a way that tools running in WSL can't read, so export a file instead:
@@ -80,12 +95,14 @@ and build plans (`save_output`) through your subscription instead of API calls. 
 `learning_plan` are included.
 
 ## Mini-apps
-Apps live in `yttriage/apps/`. Each one reads the local library (and may call the LLM) and saves a Markdown output.
+Apps live in `yttriage/apps/` and show as tiles under **Apps**; each opens its own page with its options and past
+results. Each one reads the local library (and may call the LLM) and saves a Markdown output.
 - **Learning plan / guide:** orders a themed playlist into stages with practice tasks.
-- **Playlist cleanup report:** what to drop from Watch Later, duplicates, deleted videos, hours saved (no LLM).
+- **Watch Later cleanup:** what to drop from Watch Later, duplicates, deleted videos, hours saved (no LLM).
 - **Subscription digest:** what's new, grouped by verdict (no LLM).
 
-To add one: create `apps/<name>.py` with `APP = App(name, title, description, fields, run)` where
+To add one: create `apps/<name>.py` with `APP = App(name, title, description, fields, run, icon=...)` (icon: inline
+SVG, viewBox `0 0 48 48`) where
 `run(conn, cfg, params) -> (title, markdown)`, and add it to `MODULES` in `apps/__init__.py`. Use `db`/`tools` for data
 and `llm.get(cfg)` for the model. Apps don't import `core`: going through the core keeps YouTube access in one place.
 

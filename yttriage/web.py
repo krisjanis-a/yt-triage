@@ -4,17 +4,19 @@ import threading
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 import markdown as md_lib
 import nh3
 from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from . import chat, core, db, llm, runner
-from .apps import registry
+from .apps import GENERIC_ICON, registry
 from .config import cookies_path, load_config, youtube_api_key
 from .youtube import links as linkmod
+from .youtube import oauth
 from .youtube.transcript import fmt_ts
 
 log = logging.getLogger(__name__)
@@ -133,10 +135,61 @@ def channels_page(request: Request):
     c = _conn()
     rows = c.execute("""SELECT ch.*, (SELECT count(*) FROM videos v WHERE v.channel_id=ch.id) AS n,
                         (SELECT count(*) FROM videos v WHERE v.channel_id=ch.id AND v.verdict='watch') AS n_watch,
-                        (SELECT count(*) FROM videos v WHERE v.channel_id=ch.id AND v.verdict='skip') AS n_skip
+                        (SELECT count(*) FROM videos v WHERE v.channel_id=ch.id AND v.verdict='skip') AS n_skip,
+                        (SELECT count(*) FROM videos v JOIN video_sources s ON s.video_id=v.id
+                           WHERE v.channel_id=ch.id AND s.source='WL') AS n_wl
                         FROM channels ch ORDER BY ch.priority='mute', ch.title COLLATE NOCASE""").fetchall()
+    last_sync = c.execute("SELECT started, ok, error FROM runs WHERE kind='subsync' ORDER BY id DESC LIMIT 1").fetchone()
     c.close()
-    return templates.TemplateResponse(request, "channels.html", _ctx(request, "channels", rows=rows))
+    cfg = load_config()
+    return templates.TemplateResponse(request, "channels.html", _ctx(
+        request, "channels", rows=rows, google=oauth.status(cfg), last_sync=last_sync,
+        max_age=cfg["general"]["max_age_days"],
+        sync_hours=cfg["youtube"]["subscription_sync_hours"]))
+
+
+# ── Google sign-in (subscription sync only) ──
+_PENDING: dict[str, tuple[str, float]] = {}  # state -> (PKCE verifier, created)
+
+
+@app.get("/oauth/start")
+def oauth_start():
+    url, state, verifier = oauth.start(load_config())
+    now = datetime.now().timestamp()
+    for s, (_, t) in list(_PENDING.items()):
+        if now - t > 600:
+            _PENDING.pop(s, None)
+    _PENDING[state] = (verifier, now)
+    return RedirectResponse(url, status_code=303)
+
+
+@app.get("/oauth/callback")
+def oauth_callback(state: str = "", code: str = "", error: str = ""):
+    pending = _PENDING.pop(state, None)
+    if error:
+        return RedirectResponse(f"/channels?google_error={quote(error)}", status_code=303)
+    if not pending or not code or datetime.now().timestamp() - pending[1] > 600:
+        return RedirectResponse("/channels?google_error=" + quote("sign-in expired or invalid; try again"),
+                                status_code=303)
+    try:
+        oauth.finish(load_config(), code, pending[0])
+    except oauth.OAuthError as e:
+        return RedirectResponse(f"/channels?google_error={quote(str(e))}", status_code=303)
+    runner.start("subsync", "Sync subscriptions", runner.subsync_job)
+    return RedirectResponse("/channels?google_connected=1", status_code=303)
+
+
+@app.post("/api/google/disconnect")
+def google_disconnect():
+    oauth.disconnect(load_config())
+    return {"ok": True}
+
+
+@app.post("/api/subscriptions/sync")
+def subscriptions_sync():
+    if not oauth.status(load_config())["connected"]:
+        raise HTTPException(409, "Connect your YouTube account first")
+    return {"started": runner.start("subsync", "Sync subscriptions", runner.subsync_job)}
 
 
 @app.get("/playlists", response_class=HTMLResponse)
@@ -154,11 +207,35 @@ def playlists_page(request: Request):
 @app.get("/apps", response_class=HTMLResponse)
 def apps_page(request: Request):
     c = _conn()
-    playlists = c.execute("SELECT id, title, item_count FROM playlists ORDER BY title").fetchall()
-    outputs = c.execute("SELECT id, app, title, created_at FROM outputs ORDER BY id DESC LIMIT 100").fetchall()
+    outputs = c.execute("SELECT app, count(*) n FROM outputs GROUP BY app").fetchall()
     c.close()
+    counts = {r["app"]: r["n"] for r in outputs}
     return templates.TemplateResponse(request, "apps.html", _ctx(
-        request, "apps", apps=registry(), playlists=playlists, outputs=outputs))
+        request, "apps", apps=registry(), counts_by_app=counts, total_outputs=sum(counts.values()),
+        generic_icon=GENERIC_ICON))
+
+
+@app.get("/apps/{name}", response_class=HTMLResponse)
+def app_page(request: Request, name: str):
+    apps = registry()
+    if name not in apps:
+        raise HTTPException(404, "No such mini-app")
+    c = _conn()
+    playlists = c.execute("SELECT * FROM playlists ORDER BY title").fetchall()
+    outputs = c.execute("SELECT id, title, created_at FROM outputs WHERE app=? ORDER BY id DESC LIMIT 100",
+                        (name,)).fetchall()
+    c.close()
+    return templates.TemplateResponse(request, "app.html", _ctx(
+        request, "apps", name=name, a=apps[name], playlists=playlists, outputs=outputs, generic_icon=GENERIC_ICON))
+
+
+@app.get("/outputs", response_class=HTMLResponse)
+def outputs_page(request: Request):
+    c = _conn()
+    outputs = c.execute("SELECT id, app, title, created_at FROM outputs ORDER BY id DESC LIMIT 500").fetchall()
+    c.close()
+    return templates.TemplateResponse(request, "outputs.html", _ctx(
+        request, "apps", outputs=outputs, apps=registry()))
 
 
 @app.get("/outputs/{oid}", response_class=HTMLResponse)
@@ -168,7 +245,7 @@ def output_page(request: Request, oid: int):
     c.close()
     if o is None:
         raise HTTPException(404)
-    return templates.TemplateResponse(request, "output.html", _ctx(request, "apps", o=o))
+    return templates.TemplateResponse(request, "output.html", _ctx(request, "apps", o=o, apps=registry()))
 
 
 @app.get("/outputs/{oid}.md", response_class=PlainTextResponse)
@@ -200,6 +277,15 @@ def settings_page(request: Request):
 
 # ── API ──
 
+_FAVICON = (Path(__file__).parent / "static" / "favicon.svg").read_bytes()
+
+
+@app.get("/favicon.svg", include_in_schema=False)
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return Response(_FAVICON, media_type="image/svg+xml", headers={"Cache-Control": "max-age=86400"})
+
+
 @app.get("/api/state")
 def state():
     return {"jobs": runner.running(), "ai_on": llm.ai_enabled(load_config()), "ai_forced": llm.ai_forced_off()}
@@ -220,7 +306,7 @@ def ai_switch(body: dict = Body(...)):
 
 @app.post("/api/run")
 def run_now():
-    return {"started": runner.start("cycle", "Check subscriptions + triage", runner.cycle)}
+    return {"started": runner.start("cycle", "Check subscriptions", runner.cycle)}
 
 
 @app.post("/api/triage")
@@ -312,8 +398,16 @@ def update_channel(cid: str, body: dict = Body(...)):
 @app.post("/api/playlists/import")
 def import_playlist(body: dict = Body(...)):
     url = body["url"].strip()
-    key = "import:WL" if url.upper() in ("WL", "WATCH_LATER") else f"import:{url}"
-    return {"started": runner.start(key, "Import playlist", runner.import_job, url)}
+    wl = url.upper() in ("WL", "WATCH_LATER") or "list=WL" in url
+    key = "import:WL" if wl else f"import:{url}"
+    return {"started": runner.start(key, "Import Watch Later" if wl else "Import playlist", runner.import_job,
+                                    "WL" if wl else url)}
+
+
+@app.post("/api/jobs/dismiss")
+def jobs_dismiss(body: dict = Body(default={})):
+    runner.dismiss(body.get("key"))
+    return {"jobs": runner.running()}
 
 
 @app.post("/api/playlists/{pid}/delete")

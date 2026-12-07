@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}{{ a.title }} · yt-triage{% endblock %}
+{% block style %}
+  .crumb { font-size:13px; margin-bottom:12px; } .crumb a { text-decoration:none; }
+  .apphead { display:flex; gap:16px; align-items:center; margin-bottom:14px; }
+  .apphead .ico { width:64px; height:64px; border-radius:16px; display:grid; place-items:center; flex:none;
+                  background:var(--card); border:1px solid var(--line); }
+  .apphead .ico svg { width:40px; height:40px; }
+  .apphead h1 { font-size:20px; margin:0 0 4px; }
+  .apphead p { margin:0; max-width:70ch; }
+  .apphead h1 .badge { font-weight:500; vertical-align:middle; }
+  .layout { display:grid; grid-template-columns:minmax(300px, 420px) 1fr; gap:14px; align-items:start; }
+  @media (max-width: 860px) { .layout { grid-template-columns:1fr; } }
+  form label { display:block; margin:10px 0 3px; font-size:12.5px; color:var(--muted); }
+  form label:first-child { margin-top:0; }
+  form select, form input { width:100%; }
+  .hint { font-size:12px; color:var(--muted); margin-top:3px; }
+{% endblock %}
+{% block main %}
+<div class="crumb"><a href="/apps">← Apps</a></div>
+<div class="apphead">
+  <span class="ico">{{ (a.icon or generic_icon)|safe }}</span>
+  <div><h1>{{ a.title }} {% if not a.uses_llm %}<span class="badge">no LLM cost</span>{% endif %}</h1>
+    <p class="muted">{{ a.description }}</p></div>
+</div>
+<div class="layout">
+  <form class="card" onsubmit="return run(event)">
+    {% for fld in a.fields %}
+      <label for="f-{{ fld.name }}">{{ fld.label }}</label>
+      {% if fld.kind == 'playlist' %}
+        {% if playlists %}
+        <select id="f-{{ fld.name }}" name="{{ fld.name }}" required>
+          {% for p in playlists %}<option value="{{ p.id }}" {{ 'selected' if (request.query_params.get('playlist') or fld.default)==p.id }}>{{ p.title }} ({{ p.item_count }})</option>{% endfor %}
+        </select>
+        {% else %}<p class="hint">No playlists imported yet. <a href="/playlists">Import one</a> first.</p>{% endif %}
+      {% elif fld.kind == 'select' %}
+        <select id="f-{{ fld.name }}" name="{{ fld.name }}">{% for o in fld.options %}<option {{ 'selected' if o==fld.default }}>{{ o }}</option>{% endfor %}</select>
+      {% elif fld.kind == 'textarea' %}
+        <textarea id="f-{{ fld.name }}" name="{{ fld.name }}" rows="4" placeholder="{{ fld.help }}"></textarea>
+      {% else %}
+        <input id="f-{{ fld.name }}" name="{{ fld.name }}" value="{{ fld.default }}" placeholder="{{ fld.help }}">
+      {% endif %}
+    {% endfor %}
+    {% if not a.fields %}<p class="muted small" style="margin-top:0">No options: it runs on your current data.</p>{% endif %}
+    <p style="margin-bottom:0"><button class="primary" id="runbtn">{{ 'Run' if a.uses_llm else 'Generate report' }}</button>
+      {% if a.uses_llm %}<span class="hint">Uses the AI (summary model).</span>{% endif %}</p>
+  </form>
+  <div class="card">
+    <strong>Results</strong>
+    <table class="list" style="margin-top:6px">
+      {% for o in outputs %}
+      <tr><td><a href="/outputs/{{ o.id }}">{{ o.title }}</a></td>
+        <td class="small muted">{{ o.created_at|localtime }}</td><td><a href="/outputs/{{ o.id }}.md" class="small">.md</a></td></tr>
+      {% else %}<tr><td class="muted">Nothing yet. Results appear here when a run finishes.</td></tr>{% endfor %}
+    </table>
+  </div>
+</div>
+{% endblock %}
+{% block script %}
+<script>
+async function run(e) {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.target).entries());
+  const btn = document.getElementById('runbtn'); btn.disabled = true;
+  try {
+    const r = await api('/api/apps/{{ name }}', body);
+    if (r.started) kick(); else toast('This app is already running', {type: 'warning'});
+  } finally { setTimeout(() => btn.disabled = false, 1500); }
+  return false;
+}
+window.onJobsDone = () => location.reload();
+</script>
+{% endblock %}

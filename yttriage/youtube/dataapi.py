@@ -1,4 +1,4 @@
-"""YouTube Data API v3 with an API key (public data only, read-only).
+"""YouTube Data API v3: public data with an API key, plus the signed-in subscription list (OAuth, read-only).
 Quota: videos.list = 1 unit per call of up to 50 ids, commentThreads.list = 1 unit, channels.list = 1 unit.
 Default quota is 10,000 units/day."""
 import re
@@ -76,7 +76,63 @@ def top_comments(client: httpx.Client, key: str, video_id: str, n: int) -> list[
     return out
 
 
+def _thumb(snippet: dict) -> str:
+    t = snippet.get("thumbnails") or {}
+    return (t.get("default") or t.get("medium") or {}).get("url", "")
+
+
+def channel_thumbs(client: httpx.Client, key: str, ids: list[str]) -> dict[str, str]:
+    """{channel id: avatar URL}. 1 quota unit per 50 channels."""
+    out = {}
+    for i in range(0, len(ids), 50):
+        data = _get(client, key, "channels", part="snippet", id=",".join(ids[i:i + 50]), maxResults=50)
+        for it in data.get("items", []):
+            out[it["id"]] = _thumb(it.get("snippet", {}))
+    return out
+
+
 def channel_by_handle(client: httpx.Client, key: str, handle: str) -> tuple[str, str] | None:
     data = _get(client, key, "channels", part="snippet", forHandle=handle.lstrip("@"))
     items = data.get("items", [])
     return (items[0]["id"], items[0]["snippet"]["title"]) if items else None
+
+
+# ── signed-in calls (OAuth bearer token, youtube.readonly) ──
+
+def _get_oauth(client: httpx.Client, token: str, endpoint: str, **params) -> dict:
+    r = client.get(BASE + endpoint, params=params, headers={"Authorization": f"Bearer {token}"}, timeout=20)
+    if r.status_code in (401, 403):
+        try:
+            err = r.json()["error"]
+            reason = (err.get("errors") or [{}])[0].get("reason", "") or err.get("status", "")
+            msg = err.get("message", "")
+        except (ValueError, KeyError):
+            reason, msg = "", r.text[:200]
+        if reason in ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"):
+            raise QuotaError(reason)
+        raise RuntimeError(f"YouTube API refused the request ({r.status_code} {reason}): {msg}")
+    r.raise_for_status()
+    return r.json()
+
+
+def my_channel(client: httpx.Client, token: str) -> tuple[str, str] | None:
+    """(channel id, title) of the signed-in account, or None if it has no channel."""
+    items = _get_oauth(client, token, "channels", part="snippet", mine="true").get("items", [])
+    return (items[0]["id"], items[0]["snippet"]["title"]) if items else None
+
+
+def my_subscriptions(client: httpx.Client, token: str) -> list[tuple[str, str, str]]:
+    """All channels the signed-in account subscribes to: [(channel id, title, avatar URL)]. 1 quota unit per 50."""
+    out, page = [], None
+    while True:
+        params = {"part": "snippet", "mine": "true", "maxResults": 50}
+        if page:
+            params["pageToken"] = page
+        data = _get_oauth(client, token, "subscriptions", **params)
+        for it in data.get("items", []):
+            rid = it["snippet"].get("resourceId", {})
+            if rid.get("channelId"):
+                out.append((rid["channelId"], it["snippet"].get("title", ""), _thumb(it["snippet"])))
+        page = data.get("nextPageToken")
+        if not page:
+            return out

@@ -1,35 +1,96 @@
 {% extends "base.html" %}
+{% block style %}
+  .acct { display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  .acct .dot { width:10px; height:10px; border-radius:50%; background:var(--skip); flex:none; }
+  .acct .dot.on { background:var(--watch); } .acct .dot.bad { background:#dc2626; }
+  .acct .who { flex:1; min-width:240px; }
+  details.setup summary { cursor:pointer; color:var(--accent); font-size:12.5px; }
+  details.setup ol { margin:6px 0 0; padding-left:20px; font-size:12.5px; line-height:1.6; }
+  .chan { display:flex; align-items:center; gap:10px; }
+  .av { width:32px; height:32px; border-radius:50%; flex:none; object-fit:cover; background:var(--badge); }
+  .av-txt { display:grid; place-items:center; font-weight:600; font-size:13px; color:var(--muted); }
+  table.list td { vertical-align:middle; }
+  details.setup code { background:var(--badge); padding:0 4px; border-radius:3px; }
+{% endblock %}
 {% block main %}
+<div class="card">
+  <div class="acct">
+    {% if google.connected %}
+      <span class="dot {{ 'bad' if google.error else 'on' }}"></span>
+      <div class="who"><strong>YouTube account connected</strong>{% if google.channel_title %} · {{ google.channel_title }}{% endif %}
+        <div class="small {{ 'err' if google.error or (last_sync and not last_sync.ok) else 'muted' }}">
+          {% if google.error %}{{ google.error }}
+          {% elif last_sync %}Last sync {{ last_sync.started|localtime }}{% if not last_sync.ok %} failed: {{ (last_sync.error or '')[:160] }}{% endif %}
+            · syncs every {{ sync_hours|int }} h{% else %}Not synced yet{% endif %}</div></div>
+      {% if google.error %}<a href="/oauth/start"><button class="primary">Reconnect</button></a>
+      {% else %}<button class="primary" onclick="syncNow(this)">Sync now</button>{% endif %}
+      <button onclick="disconnect()">Disconnect</button>
+    {% else %}
+      <span class="dot"></span>
+      <div class="who"><strong>Sync subscriptions automatically</strong>
+        <div class="small muted">Connect your YouTube account (read-only) and your subscription list stays in sync,
+          checked every {{ sync_hours|int }} h. New subscriptions are added, unsubscribed ones removed.</div></div>
+      {% if google.configured %}<a href="/oauth/start"><button class="primary">Connect YouTube account</button></a>
+      {% else %}<button class="primary" disabled title="Set up the Google client first (see below)">Connect YouTube account</button>{% endif %}
+    {% endif %}
+  </div>
+  {% if not google.configured %}
+  <details class="setup" style="margin-top:10px"><summary>One-time setup (about 5 minutes)</summary>
+    <ol>
+      <li>In <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Cloud → Google Auth Platform</a>
+        (same project as your API key): <b>Branding</b> → app name + your email; <b>Audience</b> → External.</li>
+      <li><b>Audience → Publish app</b> ("In production"). In "Testing" mode Google ends the sign-in after 7 days.
+        Google will show "app not verified" when you connect: that's expected for a personal app (Advanced → continue).</li>
+      <li><b>Data access</b> → add scope <code>.../auth/youtube.readonly</code>.</li>
+      <li><b>Clients → Create client</b> → Web application → Authorized redirect URI <code>{{ google.redirect_uri }}</code>.</li>
+      <li>Put the client ID and secret in <code>.env</code> as <code>GOOGLE_OAUTH_CLIENT_ID</code> and
+        <code>GOOGLE_OAUTH_CLIENT_SECRET</code>, then <code>make service-restart</code>.</li>
+    </ol>
+  </details>
+  {% endif %}
+</div>
 <div class="card">
   <div class="bar">
     <input id="url" placeholder="@handle, channel URL or UC… id" size="40">
     <select id="pri"><option>normal</option><option>always</option><option>mute</option></select>
     <button class="primary" onclick="add()">Add channel</button>
+    {% if not google.connected %}
     <span class="spacer"></span>
-    <label class="small">Import subscriptions.csv (Google Takeout) or OPML:
+    <label class="small muted" title="Google Takeout: takeout.google.com → deselect all → YouTube and YouTube Music → only subscriptions → export; the zip contains subscriptions.csv">
+      Or import subscriptions.csv (Google Takeout) / OPML:
       <input type="file" id="file" accept=".csv,.opml,.xml" onchange="imp()"></label>
+    {% endif %}
   </div>
   <p class="muted small">Priority: <b>always</b> = every new video goes to Watch without an LLM call ·
-    <b>normal</b> = triaged · <b>mute</b> = still collected, auto-skipped.
-    Takeout: takeout.google.com → YouTube → subscriptions only.</p>
+    <b>normal</b> = triaged by the AI · <b>mute</b> = still collected, auto-skipped.</p>
 </div>
 <div class="card">
   <table class="list">
-    <tr><th>Channel</th><th>Priority</th><th>Videos</th><th>watch / skip</th><th>Last checked</th><th></th></tr>
+    <tr><th>Channel</th><th>Priority</th>
+      <th title="Videos from this channel stored in yt-triage: recent ones found by subscription checks (last {{ max_age }} days), plus any in Watch Later or imported playlists. Not the channel's total on YouTube.">In library ⓘ</th>
+      <th title="How many of this channel's videos are in your Watch Later">Watch Later</th>
+      <th title="Triage verdicts for this channel's stored videos">Verdicts</th><th>Last checked</th><th></th></tr>
     {% for c in rows %}
     <tr>
-      <td><a href="https://www.youtube.com/channel/{{ c.id }}" target="_blank" rel="noopener">{{ c.title or c.id }}</a>
-        {% if c.last_error %}<div class="err small">{{ c.last_error[:120] }}</div>{% endif %}</td>
+      <td><div class="chan">
+        {% if c.thumb %}<img class="av" src="{{ c.thumb }}" alt="" loading="lazy" referrerpolicy="no-referrer">
+        {% else %}<span class="av av-txt">{{ (c.title or '?')[:1]|upper }}</span>{% endif %}
+        <div><a href="https://www.youtube.com/channel/{{ c.id }}" target="_blank" rel="noopener">{{ c.title or c.id }}</a>
+          {% if c.last_error %}<div class="err small">{{ c.last_error[:120] }}</div>{% endif %}</div></div></td>
       <td><select onchange="pri('{{ c.id }}', this.value)">
         {% for p in ['always','normal','mute'] %}<option {{ 'selected' if c.priority==p }}>{{ p }}</option>{% endfor %}
       </select></td>
-      <td>{{ c.n }}</td>
-      <td class="small">{{ c.n_watch }} / {{ c.n_skip }}</td>
+      <td>{{ c.n or '—' }}</td>
+      <td>{{ c.n_wl or '—' }}</td>
+      <td class="small">{% if c.n_watch %}<span class="badge v-watch" title="watch">{{ c.n_watch }}</span>{% endif %}
+        {% if c.n_skip %}<span class="badge v-skip" title="skip">{{ c.n_skip }}</span>{% endif %}
+        {% if not c.n_watch and not c.n_skip %}<span class="muted">—</span>{% endif %}</td>
       <td class="small muted">{{ c.last_polled|localtime }}</td>
-      <td><button onclick="del('{{ c.id }}', this)">remove</button></td>
+      <td>{% if c.origin == 'youtube' %}<span class="badge" title="Synced from your YouTube subscriptions. To stop following, unsubscribe on YouTube (the next sync removes it) or set it to mute here.">synced</span>
+        {% else %}<button onclick="del('{{ c.id }}', this)">remove</button>{% endif %}</td>
     </tr>
     {% else %}
-    <tr><td colspan="6" class="empty">No channels yet.</td></tr>
+    <tr><td colspan="7" class="empty">No channels yet.</td></tr>
     {% endfor %}
   </table>
 </div>
@@ -41,17 +102,42 @@ async function add() {
   location.reload();
 }
 async function imp() {
-  const fd = new FormData(); fd.append('file', document.getElementById('file').files[0]);
-  const r = await (await fetch('/api/channels/import', {method: 'POST', body: fd})).json();
-  alert(`Added ${r.added} channels. Press "Check now" to fetch their latest videos.`); location.reload();
+  const f = document.getElementById('file').files[0];
+  if (!f) return toast('Choose a subscriptions.csv or OPML file first', {type: 'warning'});
+  const fd = new FormData(); fd.append('file', f);
+  const res = await fetch('/api/channels/import', {method: 'POST', body: fd});
+  const r = await res.json().catch(() => ({}));
+  if (!res.ok) return toast(typeof r.detail === 'string' ? r.detail : `Import failed (${res.status})`, {type: 'error', title: 'Import failed'});
+  flash(`Press "Check now" to fetch their latest videos.`, {type: 'success', title: `Added ${r.added} channels`}); location.reload();
 }
 async function pri(id, p) {
-  const apply = confirm('Re-apply to this channel\'s existing unwatched videos too?');
+  const apply = await confirmDialog({title: 'Apply to existing videos too?', ok: 'Also existing', cancel: 'Only new videos',
+      message: "The new priority always applies to future videos. Re-triage this channel's unwatched videos now as well?"});
   await api('/api/channels/' + id, {priority: p, apply});
-  if (apply) { await api('/api/triage'); hadRunning = true; }
+  if (apply) { await api('/api/triage'); kick(); }
 }
+async function syncNow(btn) {
+  btn.disabled = true;
+  const r = await api('/api/subscriptions/sync').catch(() => null);
+  if (r && !r.started) toast('A sync is already running');
+  kick(); setTimeout(() => btn.disabled = false, 3000);
+}
+async function disconnect() {
+  if (!await confirmDialog({title: 'Disconnect YouTube account?', ok: 'Disconnect', danger: true,
+      message: 'Revokes yt-triage\'s access at Google and deletes the stored sign-in. Your channels here stay; they just stop syncing.'})) return;
+  await api('/api/google/disconnect');
+  flash('YouTube account disconnected', {type: 'success'}); location = '/channels';
+}
+(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.get('google_connected')) toast('Syncing your subscriptions now…', {type: 'success', title: 'YouTube account connected'});
+  if (q.get('google_error')) toast(q.get('google_error'), {type: 'error', title: 'Could not connect'});
+  if (q.has('google_connected') || q.has('google_error')) history.replaceState(null, '', '/channels');
+})();
+window.onJobsDone = () => location.reload();
 async function del(id, btn) {
-  if (!confirm('Stop following this channel here? (Its stored videos stay.)')) return;
+  if (!await confirmDialog({title: 'Stop following this channel?', ok: 'Unfollow', danger: true,
+      message: 'Only in yt-triage; your YouTube subscription is unchanged. Videos already stored stay.'})) return;
   await api('/api/channels/' + id, {delete: true}); btn.closest('tr').remove();
 }
 </script>
