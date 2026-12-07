@@ -23,6 +23,7 @@
     {% if video.view_count %}<span>{{ '{:,}'.format(video.view_count) }} views</span>{% endif %}
     <span>sources: {{ sources|join(', ') }}</span>
     <span class="small">status: {{ video.status }}</span>
+    {% if video.watched_at %}<span class="badge">✓ watched {{ video.watched_at[:10] }}</span>{% endif %}
   </div>
   {% if video.reason %}<p>{{ video.reason }} <span class="muted small">— {{ video.triaged_by }}</span></p>{% endif %}
   <div class="bar">
@@ -31,6 +32,7 @@
     <span class="muted small">Verdict:</span>
     {% for v in ['watch','summary','skip'] %}<button onclick="setVerdict('{{ v }}')" class="{{ 'primary' if video.verdict==v }}">{{ v }}</button>{% endfor %}
     <button onclick="retriage()" title="Run the triage model again for this video">re-triage</button>
+    <button onclick="setWatched({{ 'false' if video.watched_at else 'true' }})" class="{{ 'primary' if video.watched_at }}" title="I watched this (just a flag, changes nothing else)">{{ '✓ Watched' if video.watched_at else 'Mark watched' }}</button>
     <span class="muted small">Status:</span>
     {% for s in ['saved','done','hidden','new'] %}<button onclick="setStatus('{{ s }}')">{{ s }}</button>{% endfor %}
   </div>
@@ -97,6 +99,7 @@ async function summarize() {
   await api('/api/video/' + VID + '/summarize'); kick();
 }
 async function setVerdict(v) { await api('/api/video/' + VID, {verdict: v}); location.reload(); }
+async function setWatched(on) { await api('/api/video/' + VID, {watched: on}); location.reload(); }
 async function setStatus(s) { await api('/api/video/' + VID, {status: s}); location.reload(); }
 async function retriage() { await api('/api/triage', {ids: [VID]}); kick(); }
 window.onJobsDone = () => location.reload();

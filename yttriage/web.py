@@ -77,7 +77,7 @@ ORDERS = {"score": "v.score IS NULL, v.score DESC, v.published_at DESC",
 
 @app.get("/", response_class=HTMLResponse)
 def inbox(request: Request, verdict: str = "watch", source: str = "", status: str = "new", q: str = "",
-          order: str = "score", max_min: int = 0, page: int = 1):
+          order: str = "score", max_min: int = 0, watched: str = "", page: int = 1):
     c = _conn()
     where, args = [], []
     join = ""
@@ -94,6 +94,10 @@ def inbox(request: Request, verdict: str = "watch", source: str = "", status: st
     if status != "all":
         where.append("v.status=?")
         args.append(status)
+    if watched == "yes":
+        where.append("v.watched_at IS NOT NULL")
+    elif watched == "no":
+        where.append("v.watched_at IS NULL")
     if max_min:
         where.append("v.duration_s <= ?")
         args.append(max_min * 60)
@@ -112,7 +116,8 @@ def inbox(request: Request, verdict: str = "watch", source: str = "", status: st
     return templates.TemplateResponse(request, "inbox.html", _ctx(
         request, "inbox", rows=rows, total=total, hours=hours, playlists=playlists, page_no=page,
         pages=(total + per - 1) // per,
-        f={"verdict": verdict, "source": source, "status": status, "q": q, "order": order, "max_min": max_min}))
+        f={"verdict": verdict, "source": source, "status": status, "q": q, "order": order, "max_min": max_min,
+           "watched": watched}))
 
 
 @app.get("/video/{vid}", response_class=HTMLResponse)
@@ -340,6 +345,8 @@ def update_video(vid: str, body: dict = Body(...)):
         db.set_triage(c, vid, body["verdict"], body.get("score"), body.get("reason", "set by you"), None, "user")
     if "notes" in body:
         c.execute("UPDATE videos SET notes=? WHERE id=?", (str(body["notes"])[:5000], vid))
+    if "watched" in body:  # informational flag only: no status or triage change
+        c.execute("UPDATE videos SET watched_at=? WHERE id=?", (db.now() if body["watched"] else None, vid))
     c.commit()
     c.close()
     return {"ok": True}

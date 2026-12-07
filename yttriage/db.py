@@ -151,6 +151,10 @@ def _migrate(conn):
     if "thumb" not in cols:  # channel avatar URL (YouTube CDN)
         conn.execute("ALTER TABLE channels ADD COLUMN thumb TEXT NOT NULL DEFAULT ''")
         conn.commit()
+    vcols = {r["name"] for r in conn.execute("PRAGMA table_info(videos)")}
+    if "watched_at" not in vcols:  # your own "I watched this" flag; informational only, changes nothing else
+        conn.execute("ALTER TABLE videos ADD COLUMN watched_at TEXT")
+        conn.commit()
 
 
 # ── settings ──
