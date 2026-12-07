@@ -143,7 +143,12 @@ def subsync_job(c, cfg, progress) -> dict:
 
 def import_job(c, cfg, progress, url: str) -> dict:
     progress("reading playlist (large lists take a few minutes)")
-    return core.import_playlist(c, cfg, url)
+    out = core.import_playlist(c, cfg, url)
+    try:
+        core.fill_channel_thumbs(c)
+    except Exception as e:  # noqa: BLE001 - avatars are cosmetic
+        log.warning("channel avatars: %s", e)
+    return out
 
 
 def summarize_job(c, cfg, progress, vid: str) -> dict:

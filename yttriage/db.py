@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS videos (
 );
 CREATE INDEX IF NOT EXISTS videos_verdict ON videos (verdict, status);
 CREATE INDEX IF NOT EXISTS videos_channel ON videos (channel_id);
+CREATE TABLE IF NOT EXISTS channel_avatars (  -- avatar URL cache for channels you don't follow (URLs only, no files)
+    channel_id TEXT PRIMARY KEY,
+    thumb TEXT NOT NULL DEFAULT '',       -- '' = looked up, none found
+    fetched_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS video_sources (
     video_id TEXT NOT NULL,
     source TEXT NOT NULL,                 -- sub | playlist id (WL = Watch Later)

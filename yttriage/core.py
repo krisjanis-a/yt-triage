@@ -102,15 +102,28 @@ def sync_subscriptions(conn, cfg: dict) -> dict:
     return out
 
 
+AVATAR_TTL_DAYS = 30  # avatar URLs change now and then; look them up again after this
+
+
 def fill_channel_thumbs(conn) -> int:
-    """Fetch avatars for channels that have none (added by hand / CSV). Needs the API key; 1 unit per 50."""
+    """Cache avatar URLs (never the images): followed channels without one, plus every other channel that has
+    videos here (Watch Later, playlists) in channel_avatars. Needs the API key; 1 quota unit per 50 channels."""
     key = youtube_api_key()
+    if not key:
+        return 0
     ids = [r["id"] for r in conn.execute("SELECT id FROM channels WHERE thumb=''")]
-    if not key or not ids:
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=AVATAR_TTL_DAYS)).isoformat()
+    other = [r[0] for r in conn.execute(
+        """SELECT DISTINCT v.channel_id FROM videos v
+           WHERE v.channel_id <> '' AND v.channel_id NOT IN (SELECT id FROM channels WHERE thumb<>'')
+             AND v.channel_id NOT IN (SELECT channel_id FROM channel_avatars WHERE fetched_at > ?)""", (cutoff,))]
+    if not ids and not other:
         return 0
     with http() as c:
-        thumbs = dataapi.channel_thumbs(c, key, ids)
-    conn.executemany("UPDATE channels SET thumb=? WHERE id=?", [(u, cid) for cid, u in thumbs.items() if u])
+        thumbs = dataapi.channel_thumbs(c, key, sorted(set(ids) | set(other)))
+    conn.executemany("UPDATE channels SET thumb=? WHERE id=?", [(thumbs[cid], cid) for cid in ids if thumbs.get(cid)])
+    conn.executemany("INSERT OR REPLACE INTO channel_avatars(channel_id, thumb, fetched_at) VALUES(?,?,?)",
+                     [(cid, thumbs.get(cid, ""), db.now()) for cid in other])
     conn.commit()
     return len(thumbs)
 
