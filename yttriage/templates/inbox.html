@@ -8,6 +8,8 @@
   .chips a.on { background:var(--inv-bg); color:var(--inv-fg); }
   .chips a .d { width:8px; height:8px; border-radius:50%; }
   .chips a .c { font-size:12px; opacity:.7; font-weight:400; }
+  .chips a.showall { margin-left:auto; border:1px solid color-mix(in srgb, var(--fg) 20%, transparent); background:transparent; }
+  .chips a.showall.on { background:var(--inv-bg); }
   .filters { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px; }
   .filters form { display:flex; flex-wrap:wrap; gap:8px; margin:0; }
   .filters select { font-size:13px; }
@@ -76,11 +78,15 @@
   'WL': '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   'pl': '<path d="M4 6h12M4 11h12M4 16h7"/><path d="M15 14.5v5l4-2.5z"/>'} %}
 <nav class="chips" aria-label="Verdict">
-  {% for v, label in [('watch','Watch'),('summary','Summary'),('skip','Skip'),('untriaged','Not triaged'),('all','All')] %}
+  {% for v, label in [('watch','Watch'),('summary','Summary'),('skip','Skip'),('untriaged','Not triaged'),('all','All verdicts')] %}
     <a href="/?verdict={{ v }}{{ qs }}" class="{{ 'on' if f.verdict==v }}">
       {% if v in DOT %}<span class="d" style="background:{{ DOT[v] }}"></span>{% endif %}{{ label }}
       {% if counts.get(v) %}<span class="c">{{ counts[v] }}</span>{% endif %}</a>
   {% endfor %}
+  {% set everything = f.verdict == 'all' and f.status == 'all' and not (f.source or f.q or f.watched or f.max_min) %}
+  <a href="{{ '/' if everything else '/?verdict=all&status=all' }}" class="showall {{ 'on' if everything }}"
+     title="{{ 'Back to the default view (Watch, open)' if everything else 'Every video: any verdict, status, source and length' }}">
+    {{ 'Default view' if everything else 'Show all' }}</a>
 </nav>
 <div class="filters">
   <form method="get">
@@ -150,9 +156,9 @@
       <a href="/video/{{ v.id }}"><button>{{ 'Read summary' if v.has_summary else 'Details' }}</button></a>
       <span class="likes"><button class="ghost {{ 'cur' if v.user_verdict=='up' }}" onclick="fb('{{ v.id }}','up',this)" title="Good call (teaches triage)">👍</button><button class="ghost {{ 'cur' if v.user_verdict=='down' }}" onclick="fb('{{ v.id }}','down',this)" title="Wrong call (teaches triage)">👎</button></span>
       <button class="ghost {{ 'cur' if v.watched_at }}" onclick="watched('{{ v.id }}',this)" title="I watched this (just a flag, changes nothing else)">{{ '✓ Watched' if v.watched_at else 'Watched' }}</button>
-      <button class="ghost save-btn {{ 'cur' if v.status=='saved' }}" onclick="toggleSave('{{ v.id }}')" title="Keep it in your inbox for later (Saved list in the sidebar)">{{ '✓ Saved' if v.status=='saved' else 'Save' }}</button>
-      <button class="ghost" onclick="setStatus('{{ v.id }}','done')" title="Finished with it: leaves the inbox">Done</button>
-      <button class="ghost" onclick="setStatus('{{ v.id }}','hidden')" title="Not interested: leaves the inbox">Hide</button>
+      <button class="ghost save-btn {{ 'cur' if v.status=='saved' }}" onclick="toggleSave('{{ v.id }}')" title="Keep it for later: pinned to the top (Saved list in the sidebar)">{{ '✓ Saved' if v.status=='saved' else 'Save' }}</button>
+      <button class="ghost" onclick="setStatus('{{ v.id }}','done')" title="Finished with it: drops out of the default view">Done</button>
+      <button class="ghost" onclick="setStatus('{{ v.id }}','hidden')" title="Not interested: drops out of the default view">Hide</button>
     </div>
   </div>
 </div>
@@ -193,7 +199,7 @@ async function watched(id, btn) {
 }
 const F_STATUS = {{ f.status|tojson }};
 const fits = s => F_STATUS === 'all' || F_STATUS === s || (F_STATUS === 'open' && (s === 'new' || s === 'saved'));
-const LABEL = {saved: 'Saved', new: 'Moved back to inbox', done: 'Marked done', hidden: 'Hidden'};
+const LABEL = {saved: 'Saved', new: 'Moved back to open', done: 'Marked done', hidden: 'Hidden'};
 function paint(card, s) {  // update a card in place for status s
   card.dataset.status = s;
   card.classList.toggle('done', s === 'done' || s === 'hidden');
