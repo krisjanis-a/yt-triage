@@ -11,6 +11,7 @@ from . import db, llm
 log = logging.getLogger(__name__)
 
 ACTIONS = {"remove": "Remove from Watch Later", "move": "Move to playlist", "copy": "Copy to playlist"}
+LABELS = {**ACTIONS, "restore": "Put back in Watch Later"}  # restore = undo of a done remove/move (not proposable)
 OPEN = ("proposed", "approved")
 LISTED = ("proposed", "approved", "failed")   # shown on the Pending tab
 GONE_TITLES = ("[Deleted video]", "[Private video]", "")
@@ -282,10 +283,41 @@ def approve(conn, ids: list[int] | None = None) -> int:
 
 
 def done_log(conn, limit: int = 300) -> list[dict]:
-    return [dict(r) for r in conn.execute(
-        """SELECT p.*, coalesce(v.title, '') AS title, coalesce(v.channel_title, '') AS channel_title
-           FROM pending_changes p LEFT JOIN videos v ON v.id=p.video_id WHERE p.status='done'
-           ORDER BY p.decided_at DESC, p.id DESC LIMIT ?""", (limit,))]
+    """Applied (and undone) changes, newest first. can_undo: a done remove/move of a video that still exists, not in
+    Watch Later now and with no undo already pending."""
+    rows = [dict(r) for r in conn.execute(
+        f"""SELECT p.*, coalesce(v.title, '') AS title, coalesce(v.channel_title, '') AS channel_title,
+                   v.id IS NOT NULL AS known,
+                   EXISTS (SELECT 1 FROM video_sources s WHERE s.video_id=p.video_id AND s.source='{db.WATCH_LATER}') AS in_wl,
+                   EXISTS (SELECT 1 FROM pending_changes u WHERE u.video_id=p.video_id AND u.action='restore'
+                           AND u.status IN ('proposed','approved','failed')) AS undo_open
+            FROM pending_changes p LEFT JOIN videos v ON v.id=p.video_id WHERE p.status IN ('done', 'undone')
+            ORDER BY p.decided_at DESC, p.id DESC LIMIT ?""", (limit,))]
+    for r in rows:
+        r["can_undo"] = (r["status"] == "done" and r["action"] in ("remove", "move") and r["known"]
+                         and r["title"] not in GONE_TITLES and not r["in_wl"] and not r["undo_open"])
+    return rows
+
+
+def undo(conn, ids: list[int]) -> dict:
+    """Queue approved 'restore' changes for done removes/moves: back into Watch Later, and out of the playlist a move
+    put them in. Called from the web UI only (the click is the approval)."""
+    log = {r["id"]: r for r in done_log(conn, 100000)}
+    queued, skipped = 0, 0
+    for i in ids:
+        r = log.get(int(i))
+        if not r or not r["can_undo"]:
+            skipped += 1
+            continue
+        conn.execute("""INSERT OR IGNORE INTO pending_changes(video_id, action, target_title, target_id, reason,
+                        proposed_by, status, created_at) VALUES(?,?,?,?,?,?,?,?)""",
+                     (r["video_id"], "restore", r["target_title"] if r["action"] == "move" else "",
+                      r["target_id"] if r["action"] == "move" else "", f"undo of change #{r['id']}", "user",
+                      "approved", db.now()))
+        conn.execute("UPDATE pending_changes SET status='undone', decided_at=? WHERE id=?", (db.now(), r["id"]))
+        queued += 1
+    conn.commit()
+    return {"queued": queued, "skipped": skipped}
 
 
 def discard(conn, ids: list[int] | None = None) -> int:

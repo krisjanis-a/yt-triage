@@ -26,6 +26,7 @@
             background:var(--card); border:1px solid var(--line); border-radius:var(--r); box-shadow:0 -4px 16px rgba(0,0,0,.12); margin-top:12px; }
   .actbar input { width:220px; }
   h3.grp { font-size:15px; margin:18px 0 6px; }
+  #cf-msg { white-space:pre-line; }
 {% endblock %}
 {% block main %}
 <div class="crumb"><a href="/apps">← Apps</a></div>
@@ -148,15 +149,15 @@
     also dropped from the local library.</p>
   {% set ns = namespace(g='') %}
   {% for p in pend %}
-    {% set g = actions[p.action] ~ (' → ' ~ p.target_title if p.target_title else '') %}
+    {% set g = labels[p.action] ~ ((' (and out of ' ~ p.target_title ~ ')' if p.action == 'restore' else ' → ' ~ p.target_title) if p.target_title else '') %}
     {% if g != ns.g %}
       {% if ns.g %}</table>{% endif %}
-      <h3 class="grp">{{ g }}{% if p.action != 'remove' and not p.target_id %} <span class="badge">new playlist</span>{% endif %}</h3>
+      <h3 class="grp">{{ g }}{% if p.action in ('move', 'copy') and not p.target_id %} <span class="badge">new playlist</span>{% endif %}</h3>
       <table class="list">
       {% set ns.g = g %}
     {% endif %}
     <tr>
-      <td style="width:28px"><input type="checkbox" class="psel" value="{{ p.id }}" aria-label="select"></td>
+      <td style="width:28px"><input type="checkbox" class="psel" value="{{ p.id }}" data-group="{{ g }}{{ ' (new playlist)' if p.action in ('move', 'copy') and not p.target_id }}" aria-label="select"></td>
       <td><div class="t"><a href="/video/{{ p.video_id }}">{{ p.title or p.video_id }}</a></div>
         <div class="muted small">{{ p.channel_title or '?' }}{% if p.duration_s %} · {{ p.duration_s|dur }}{% endif %}
           · proposed by {{ p.proposed_by }} {{ p.created_at|ago }}
@@ -171,13 +172,18 @@
 
 {% else %}
   {% if log_rows %}
-  <p class="muted small">Changes applied on YouTube, newest first. Undo is not built yet: to bring a video back, add it to
-    Watch Later on YouTube (the link opens it).</p>
+  <div class="bar">
+    <button class="red" onclick="undoSel(this)" {{ 'disabled' if applying }}>Put back in Watch Later</button>
+    <span class="muted small">Undoes ticked removes and moves on YouTube: the video goes back into Watch Later (at the
+      position YouTube picks), and a moved one also leaves the playlist. Deleted/private videos can't be put back.</span>
+  </div>
   <table class="list">
-    <tr><th>When</th><th>Change</th><th>Video</th></tr>
+    <tr><th></th><th>When</th><th>Change</th><th>Video</th></tr>
     {% for p in log_rows %}
-    <tr><td class="small muted" style="white-space:nowrap">{{ p.decided_at|localtime }}</td>
-      <td class="small">{{ actions[p.action] }}{{ ' → ' ~ p.target_title if p.target_title }}</td>
+    <tr><td style="width:28px">{% if p.can_undo %}<input type="checkbox" class="usel" value="{{ p.id }}" aria-label="select">{% endif %}</td>
+      <td class="small muted" style="white-space:nowrap">{{ p.decided_at|localtime }}</td>
+      <td class="small">{{ labels[p.action] }}{{ (' (and out of ' ~ p.target_title ~ ')' if p.action == 'restore' else ' → ' ~ p.target_title) if p.target_title }}
+        {% if p.status == 'undone' %}<span class="badge">undone</span>{% endif %}</td>
       <td><a href="https://www.youtube.com/watch?v={{ p.video_id }}" target="_blank" rel="noopener">{{ p.title or p.video_id }}</a>
         {% if p.channel_title %}<span class="muted small"> · {{ p.channel_title }}</span>{% endif %}</td></tr>
     {% endfor %}
@@ -233,14 +239,31 @@ async function approve(all) {
   const boxes = [...document.querySelectorAll('.psel')], sel = boxes.filter(el => el.checked);
   const ids = sel.map(el => +el.value), n = all ? boxes.length : ids.length;
   if (!n) { toast('Select changes to approve', {type: 'warning'}); return; }
+  const groups = {};
+  for (const el of all ? boxes : sel) groups[el.dataset.group] = (groups[el.dataset.group] || 0) + 1;
+  const lines = Object.entries(groups).map(([g, k]) => `• ${g}: ${k}`).join('\n');
   if (!await confirmDialog({title: `Apply ${n} change${n === 1 ? '' : 's'} on YouTube?`, ok: 'Apply on YouTube', danger: true,
-      message: 'This changes your YouTube account now: videos are removed from Watch Later and/or added to playlists ' +
-               '(missing playlists are created as private). There is no undo button yet.'})) return;
+      message: `${lines}\n\nThis changes your YouTube account now. New playlists are created as private. ` +
+               'Removes and moves can be undone from the Done tab.'})) return;
   const r = await api('/api/curate/approve', all ? {all: true} : {ids}).catch(() => null);
   if (!r) return;
   if (r.started) { toast(`${r.approved} approved, applying…`, {type: 'success'}); kick(); }
   else toast('Already applying; the new approvals are picked up next run', {type: 'warning'});
   window.onJobsDone = () => location.reload();
+}
+async function undoSel(btn) {
+  const ids = [...document.querySelectorAll('.usel:checked')].map(el => +el.value);
+  if (!ids.length) { toast('Tick the changes to undo', {type: 'warning'}); return; }
+  if (!await confirmDialog({title: `Put ${ids.length} video${ids.length === 1 ? '' : 's'} back in Watch Later?`,
+      ok: 'Put back on YouTube', danger: true,
+      message: 'This changes your YouTube account now. Moved videos are also removed from the playlist they were moved to.'})) return;
+  btn.disabled = true;
+  const r = await api('/api/curate/undo', {ids}).catch(() => null);
+  btn.disabled = false;
+  if (!r) return;
+  if (r.started) { toast(`${r.queued} queued, applying…`, {type: 'success'}); kick(); window.onJobsDone = () => location.reload(); }
+  else if (r.queued) toast('Already applying; the undo runs next (Pending tab → Resume)', {type: 'warning'});
+  else toast('Nothing to undo', {type: 'warning'});
 }
 async function resume() {
   const r = await api('/api/curate/apply').catch(() => null);

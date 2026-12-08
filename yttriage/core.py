@@ -538,7 +538,7 @@ def _resolve_targets(conn, client, rows) -> list[str]:
     """Fill target_id for move/copy rows: local playlists table, then the account's playlists, else create one.
     Returns the titles of playlists created."""
     created, remote = [], None
-    for title in dict.fromkeys(r["target_title"] for r in rows if r["action"] != "remove" and not r["target_id"]):
+    for title in dict.fromkeys(r["target_title"] for r in rows if r["action"] in ("move", "copy") and not r["target_id"]):
         local = conn.execute("SELECT id FROM playlists WHERE title=? COLLATE NOCASE AND id<>?",
                              (title, db.WATCH_LATER)).fetchone()
         pid = local["id"] if local else None
@@ -586,7 +586,9 @@ def _run_chunks(fn, playlist_id: str, rows: list, on_ok, on_fail):
 
 def apply_changes(conn, cfg: dict, progress=None, client=None) -> dict:
     """Apply approved pending_changes on YouTube, then mirror each confirmed change in the local DB.
-    move = add to target, then remove from Watch Later; copy = add; remove = remove from Watch Later."""
+    move = add to target, then remove from Watch Later; copy = add to target; remove = remove from Watch Later;
+    restore (undo) = add back to Watch Later, then remove from the playlist a move put it in.
+    A two-part change records step='added' after its first part, so a retry never adds twice."""
     from .youtube import innertube
     rows = [dict(r) for r in conn.execute(
         "SELECT * FROM pending_changes WHERE status='approved' ORDER BY id LIMIT ?", (APPLY_LIMIT,))]
@@ -595,6 +597,7 @@ def apply_changes(conn, cfg: dict, progress=None, client=None) -> dict:
     own = client is None
     client = client or innertube.Client(cookies_path(cfg))
     stats = {"applied": 0, "failed": 0, "created": []}
+    wl = db.WATCH_LATER
 
     def done(r):
         conn.execute("UPDATE pending_changes SET status='done', step='', error=NULL, decided_at=? WHERE id=?",
@@ -606,45 +609,68 @@ def apply_changes(conn, cfg: dict, progress=None, client=None) -> dict:
                      (msg[:500], db.now(), r["id"]))
         stats["failed"] += 1
 
+    def first_part_done(r):
+        conn.execute("UPDATE pending_changes SET step='added' WHERE id=?", (r["id"],))
+
+    def added_to(pid, r):
+        db.upsert_video(conn, r["video_id"], source=pid)
+        conn.execute("UPDATE playlists SET item_count=item_count+1 WHERE id=?", (pid,))
+
+    def removed_from(pid, r):
+        conn.execute("DELETE FROM video_sources WHERE video_id=? AND source=?", (r["video_id"], pid))
+        conn.execute("UPDATE playlists SET item_count=max(item_count-1, 0) WHERE id=?", (pid,))
+
+    def report():
+        conn.commit()
+        if progress:
+            progress(f"{stats['applied']} applied, {stats['failed']} failed")
+
     try:
         stats["created"] = _resolve_targets(conn, client, rows)
         tid = {r["id"]: r["target_id"] for r in conn.execute(
             f"SELECT id, target_id FROM pending_changes WHERE id IN ({','.join('?' * len(rows))})", [r["id"] for r in rows])}
         for r in rows:
             r["target_id"] = tid[r["id"]]
+        two_part = ("move", "restore")
+        second: list[dict] = [r for r in rows if r["action"] in two_part and r["step"] == "added"]
 
-        # 1. adds (copy, and moves not yet added)
-        to_remove = [r for r in rows if r["action"] == "remove" or (r["action"] == "move" and r["step"] == "added")]
-        adds = [r for r in rows if r["action"] == "copy" or (r["action"] == "move" and r["step"] != "added")]
-        for target in dict.fromkeys(r["target_id"] for r in adds):
-            group = [r for r in adds if r["target_id"] == target]
-
-            def added(r, target=target):
-                db.upsert_video(conn, r["video_id"], source=target)
-                conn.execute("UPDATE playlists SET item_count=item_count+1 WHERE id=?", (target,))
-                if r["action"] == "copy":
-                    done(r)
+        # 1. adds: copy/move to their target, restore back to Watch Later
+        adds = [r for r in rows if r["action"] == "copy" or (r["action"] in two_part and r["step"] != "added")]
+        dest = lambda r: wl if r["action"] == "restore" else r["target_id"]  # noqa: E731
+        for pid in dict.fromkeys(dest(r) for r in adds):
+            def ok(r, pid=pid):
+                added_to(pid, r)
+                if r["action"] in two_part and (r["action"] == "move" or r["target_id"]):
+                    first_part_done(r)
+                    second.append(r)
                 else:
-                    conn.execute("UPDATE pending_changes SET step='added' WHERE id=?", (r["id"],))
-                    to_remove.append(r)
-            _run_chunks(client.add, target, group, added, fail)
-            conn.commit()
-            if progress:
-                progress(f"{stats['applied']} applied, {stats['failed']} failed")
+                    done(r)
+            _run_chunks(client.add, pid, [r for r in adds if dest(r) == pid], ok, fail)
+            report()
 
-        # 2. removals from Watch Later (removes, and moves whose add succeeded)
-        def removed(r):
-            conn.execute("DELETE FROM video_sources WHERE video_id=? AND source=?", (r["video_id"], db.WATCH_LATER))
-            conn.execute("UPDATE playlists SET item_count=max(item_count-1, 0) WHERE id=?", (db.WATCH_LATER,))
+        # 2. removals from Watch Later: removes, and moves whose add succeeded
+        def out_of_wl(r):
+            removed_from(wl, r)
             v = db.video(conn, r["video_id"])
             if v and v["title"] in ("[Deleted video]", "[Private video]", "") and not db.sources_of(conn, r["video_id"]):
                 _purge_video(conn, r["video_id"])
             done(r)
 
-        def remove_failed(r, msg):
+        def wl_failed(r, msg):
             fail(r, ("added to the playlist, but " if r["action"] == "move" else "") + "not removed from Watch Later: " + msg)
-        _run_chunks(client.remove, db.WATCH_LATER, to_remove, removed, remove_failed)
-        conn.commit()
+        _run_chunks(client.remove, wl, [r for r in rows if r["action"] == "remove"] +
+                    [r for r in second if r["action"] == "move"], out_of_wl, wl_failed)
+        report()
+
+        # 3. restores: out of the playlist the undone move had put them in
+        undo = [r for r in second if r["action"] == "restore"]
+        for pid in dict.fromkeys(r["target_id"] for r in undo):
+            def back(r, pid=pid):
+                removed_from(pid, r)
+                done(r)
+            _run_chunks(client.remove, pid, [r for r in undo if r["target_id"] == pid], back,
+                        lambda r, msg: fail(r, "back in Watch Later, but not removed from the playlist: " + msg))
+            report()
     finally:
         conn.commit()
         if own:

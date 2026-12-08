@@ -502,7 +502,7 @@ def curate_page(request: Request, tab: str = "filter"):
     return templates.TemplateResponse(request, "curate.html", _ctx(
         request, "apps", tab=tab, cf=f, filtered=curate.active(f), rows=rows, note=note, wl_total=wl[0],
         wl_gone=wl[1], runs=runs, targets=targets, pend=pend, topics=topics, actions=curate.ACTIONS,
-        purgatory=curate.PURGATORY, log_rows=log_rows,
+        purgatory=curate.PURGATORY, log_rows=log_rows, labels=curate.LABELS,
         applying=runner.JOBS.get("apply", {}).get("state") == "running", hours=sum(r["duration_s"] or 0 for r in rows) / 3600))
 
 
@@ -801,6 +801,18 @@ def curate_approve(body: dict = Body(default={})):
     finally:
         c.close()
     return {"approved": n, "started": runner.start("apply", "Apply changes on YouTube", runner.apply_job)}
+
+
+@app.post("/api/curate/undo")
+def curate_undo(body: dict = Body(...)):
+    """Put done removes/moves back (ids of Done-tab rows) and start applying. Like approve, a web-UI-only path."""
+    c = _conn()
+    try:
+        out = curate.undo(c, [int(i) for i in body.get("ids", [])])
+    finally:
+        c.close()
+    out["started"] = runner.start("apply", "Apply changes on YouTube", runner.apply_job) if out["queued"] else False
+    return out
 
 
 @app.post("/api/curate/apply")
