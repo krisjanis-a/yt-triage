@@ -112,6 +112,13 @@ video title in front. Only videos whose transcript is stored are covered: transc
 YouTube blocks the IP after a few dozen quick transcript requests (the block lifts after a while); the command stops
 on its own when that happens, so run it in small batches.
 
+**Backends** (`[embed] backend`): `numpy` (default) loads all vectors into RAM per process and scores them in one
+matrix product; `sqlite-vec` scans them inside SQLite, with no load step or RAM copy. Both are exact and return the same
+results. `yttriage bench-vectors` compares them on your vectors, plus simulated larger libraries. Measured here: numpy
+answers faster up to at least 300k vectors (22 ms vs 191 ms) but needs 1.2 s and 460 MB to load them in each process.
+With sqlite-vec, filters that keep under 25% of rows are scored directly (pre-filter); broader ones ask the index for
+more hits and drop the rest (post-filter).
+
 ## Mini-apps
 Apps live in `yttriage/apps/` and show as tiles under **Apps**; each opens its own page with its options and past
 results. Each one reads the local library (and may call the LLM) and saves a Markdown output.
@@ -132,6 +139,7 @@ and `llm.get(cfg)` for the model. Apps don't import `core`: going through the co
 - `yttriage summarize <video_id>` (prints Markdown)
 - `yttriage embed [--limit N]` · `yttriage search "query" [-k 15] [--status all] [-t [--video=ID]]`
 - `yttriage fetch-transcripts [--verdict watch] [--source WL] [--limit 20] [--delay 5]`
+- `yttriage bench-vectors [--sizes 10000,100000,300000]` (temporary DB; changes nothing)
 - `yttriage mcp`
 
 ## Running it permanently

@@ -13,7 +13,10 @@ Both count as AI for the kill switch.
 
 Step 2 adds transcript chunks: a whole transcript is far too long for one vector (the model reads ~512 tokens and a
 single vector of a 40-minute talk is a blurry average), so it is cut into overlapping ~200-word windows, each with its
-start time. A hit then points to the exact moment: youtu.be/ID?t=754."""
+start time. A hit then points to the exact moment: youtu.be/ID?t=754.
+
+Step 3 adds a second search backend, sqlite-vec ([embed] backend). The BLOB tables stay the source of truth; the vec0
+tables are a derived index, rebuilt whenever they drift. See `yttriage bench-vectors` for when each one wins."""
 import hashlib
 import json
 import logging
@@ -182,6 +185,9 @@ def _matrix(conn, model: str, table: str = "embeddings") -> tuple[list, np.ndarr
 def search(conn, cfg: dict, query: str, allowed: set[str] | None = None, k: int = 20) -> list[tuple[str, float]]:
     """[(video_id, similarity)] best first. allowed: restrict to these ids (filters applied in SQL first)."""
     llm.guard(cfg)
+    if cfg["embed"].get("backend") == "sqlite-vec":
+        q = _normalise(embedder(cfg).query(query))
+        return [(vid, sim) for vid, sim in _vec_search(conn, cfg, "videos", q, k, allowed)]
     ids, m = _matrix(conn, cfg["embed"]["model"])
     if not ids:
         return []
@@ -267,10 +273,14 @@ def index_all(conn, cfg: dict, progress=None) -> dict:
 
 
 def search_chunks(conn, cfg: dict, query: str, allowed: set[str] | None = None, k: int = 10,
-                  per_video: int = 2) -> list[dict]:
+                  per_video: int = 2, video_id: str = "") -> list[dict]:
     """Best transcript passages: [{"chunk_id", "video_id", "start_s", "similarity"}]. At most per_video hits from one
     video, so a single long video can't fill the whole result list."""
     llm.guard(cfg)
+    if cfg["embed"].get("backend") == "sqlite-vec":
+        q = _normalise(embedder(cfg).query(query))
+        return [{"chunk_id": cid, "video_id": vid, "similarity": sim}
+                for cid, vid, sim in _vec_search(conn, cfg, "chunks", q, k, allowed, per_video, video_id)]
     ids, m = _matrix(conn, cfg["embed"]["model"], "chunks")
     if not ids:
         return []
@@ -286,3 +296,101 @@ def search_chunks(conn, cfg: dict, query: str, allowed: set[str] | None = None, 
         if len(out) >= k:
             break
     return out
+
+
+# ── 6. sqlite-vec backend (step 3) ──
+#
+# vec0 is an exhaustive scan in C over vectors stored in SQLite: no load step and no per-process RAM copy, but each
+# query reads every vector from disk/page cache, so on a few thousand vectors numpy in memory is faster.
+#
+# The hard part of any vector index is filtering. "Top 10 among open videos from my Watch Later" can be done two ways:
+#   pre-filter   take the allowed rows first, score only those            -> exact, cost grows with the allowed set
+#   post-filter  ask the index for the top K', drop disallowed hits, retry with a bigger K' if too few remain
+#                -> cheap when most rows are allowed, wasteful (or impossible past k=4096) when few are
+# vec0 can pre-filter inside the scan only on its own columns with = != < > (no IN, no joins). Our filters (status IN,
+# playlist membership) don't fit, so: small allowed set -> pre-filter with vec_distance_cosine() on the BLOB table;
+# large -> KNN + post-filter. Searching inside one video uses vec0's own video_id column (true in-index pre-filter).
+
+VEC_K_MAX = 4096           # sqlite-vec's limit for k in one KNN query
+PREFILTER_SHARE = 0.25     # allowed set below this share of all rows -> pre-filter
+
+VEC = {"videos": {"src": "embeddings", "src_id": "video_id", "vt": "vec_videos", "vt_id": "video_id"},
+       "chunks": {"src": "chunks", "src_id": "id", "vt": "vec_chunks", "vt_id": "chunk_id"}}
+
+
+def _vec_load(conn):
+    try:
+        conn.execute("SELECT vec_version()")
+    except Exception:  # noqa: BLE001 - not loaded on this connection yet
+        import sqlite_vec
+        conn.enable_load_extension(True)
+        sqlite_vec.load(conn)
+        conn.enable_load_extension(False)
+
+
+def _vec_sync(conn, cfg: dict, kind: str) -> int:
+    """Make the vec0 table mirror the BLOB table for the current model; returns the row count. Rebuilds from scratch
+    when the model or row set changed (a few seconds per 100k rows)."""
+    _vec_load(conn)
+    t, model = VEC[kind], cfg["embed"]["model"]
+    n, last, dim = conn.execute(f"SELECT count(*), max(created_at), max(dim) FROM {t['src']} WHERE model=?"
+                                if kind == "videos" else
+                                f"SELECT count(*), max(created_at), length(max(vec))/4 FROM {t['src']} WHERE model=?",
+                                (model,)).fetchone()
+    stamp = f"{model}|{n}|{last}"
+    if db.get_setting(conn, "vec_" + kind) == stamp:
+        return n
+    conn.execute(f"DROP TABLE IF EXISTS {t['vt']}")
+    if n:
+        extra = "video_id text," if kind == "chunks" else ""  # metadata column: filterable inside the scan
+        key = "chunk_id integer primary key" if kind == "chunks" else "video_id text primary key"
+        conn.execute(f"CREATE VIRTUAL TABLE {t['vt']} USING vec0({key}, {extra} "
+                     f"embedding float[{dim}] distance_metric=cosine)")
+        cols = "chunk_id, video_id, embedding" if kind == "chunks" else "video_id, embedding"
+        sel = "id, video_id, vec" if kind == "chunks" else "video_id, vec"
+        conn.execute(f"INSERT INTO {t['vt']}({cols}) SELECT {sel} FROM {t['src']} WHERE model=?", (model,))
+    db.set_setting(conn, "vec_" + kind, stamp)  # commits
+    log.info("vec index %s rebuilt: %d rows", kind, n)
+    return n
+
+
+def _vec_search(conn, cfg: dict, kind: str, q: np.ndarray, k: int, allowed: set[str] | None,
+                per_video: int = 0, video_id: str = "") -> list[tuple]:
+    """videos: [(video_id, sim)]; chunks: [(chunk_id, video_id, sim)]. Similarity = 1 - cosine distance."""
+    total = _vec_sync(conn, cfg, kind)
+    if not total:
+        return []
+    t, qb, model = VEC[kind], q.astype(np.float32).tobytes(), cfg["embed"]["model"]
+    out, seen = [], {}
+
+    def take(rows) -> bool:  # add accepted rows; True when full
+        for r in rows:
+            vid = r[1] if kind == "chunks" else r[0]
+            if (allowed is not None and vid not in allowed) or any(x[0] == r[0] for x in out):
+                continue
+            if per_video and seen.get(vid, 0) >= per_video:
+                continue
+            seen[vid] = seen.get(vid, 0) + 1
+            out.append((*r[:-1], 1 - r[-1]))
+            if len(out) >= k:
+                return True
+        return False
+
+    vid_cols = "id, video_id" if kind == "chunks" else "video_id"
+    if allowed is not None and len(allowed) < PREFILTER_SHARE * total and not video_id:
+        # pre-filter: exact distances for the allowed rows only, straight from the BLOB table
+        take(conn.execute(f"""SELECT {vid_cols}, vec_distance_cosine(vec, ?) AS d FROM {t['src']}
+                              WHERE model=? AND video_id IN (SELECT value FROM json_each(?)) ORDER BY d""",
+                          (qb, model, json.dumps(sorted(allowed)))))
+        return out
+    # KNN + post-filter, growing K' until enough hits survive the filter
+    cols = "chunk_id, video_id" if kind == "chunks" else "video_id"
+    where = " AND video_id = ?" if video_id else ""
+    kk = min(total, VEC_K_MAX, max(k * 4, 50))
+    while True:
+        out.clear(), seen.clear()
+        rows = conn.execute(f"SELECT {cols}, distance FROM {t['vt']} WHERE embedding MATCH ? AND k = ?{where}",
+                            (qb, kk, *([video_id] if video_id else []))).fetchall()
+        if take(rows) or kk >= min(total, VEC_K_MAX):
+            return out
+        kk = min(total, VEC_K_MAX, kk * 4)

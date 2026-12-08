@@ -16,7 +16,8 @@ DEFAULTS = {
             "triage_effort": "low", "summary_effort": "medium", "fallbacks": True},
     "triage": {"auto": True, "batch_size": 15, "skip_shorts": True, "min_duration_s": 0,
                "max_duration_s": 0, "use_comments": True},
-    "embed": {"provider": "local", "model": "BAAI/bge-small-en-v1.5", "base_url": "", "auto": True},
+    "embed": {"provider": "local", "model": "BAAI/bge-small-en-v1.5", "base_url": "", "auto": True,
+              "backend": "numpy"},
 }
 
 

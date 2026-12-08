@@ -48,6 +48,8 @@ def main():
     ft.add_argument("--source", default="", help="sub | WL | playlist id")
     ft.add_argument("--limit", type=int, default=20)
     ft.add_argument("--delay", type=float, default=5.0, help="seconds between requests")
+    bv = sub.add_parser("bench-vectors", help="benchmark numpy vs sqlite-vec search (temporary DB, read-only)")
+    bv.add_argument("--sizes", default="10000,100000,300000", help="extra collection sizes to simulate")
     sub.add_parser("mcp", help="MCP server on stdio for Claude Code / Claude Desktop")
     ai = sub.add_parser("ai", help="AI kill switch: on | off | status")
     ai.add_argument("state", choices=["on", "off", "status"])
@@ -105,6 +107,10 @@ def main():
             print(f"{v['similarity']:.3f}  {v.get('verdict', '-'):7}  {v['title'][:80]}  ({v['channel']})")
         if res.get("note"):
             print(res["note"])
+        return
+    elif args.cmd == "bench-vectors":
+        from . import bench
+        bench.print_table(bench.run(conn, [int(x) for x in args.sizes.split(",") if x], model=cfg["embed"]["model"]))
         return
     elif args.cmd == "ai":
         from . import llm

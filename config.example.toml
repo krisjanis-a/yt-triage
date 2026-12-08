@@ -49,3 +49,7 @@ provider = "local"
 model = "BAAI/bge-small-en-v1.5"
 base_url = ""
 auto = true                # embed new and changed videos after each poll / import
+# backend: "numpy"      vectors loaded into RAM per process, fastest queries at this size (default)
+#          "sqlite-vec" vectors queried inside SQLite, no load step or RAM copy; wins on very large libraries
+#          compare on your data: `yttriage bench-vectors`
+backend = "numpy"

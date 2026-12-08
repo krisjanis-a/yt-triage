@@ -98,7 +98,7 @@ def search_transcripts(conn, cfg: dict, query: str, video_id: str = "", verdict:
     allowed = ({r[0] for r in conn.execute("SELECT v.id FROM videos v WHERE " + " AND ".join(where), args)}
                if where else None)
     hits = embed.search_chunks(conn, cfg, query, allowed, max(1, min(limit, 30)),
-                               per_video=10 if video_id else 2)
+                               per_video=10 if video_id else 2, video_id=video_id)
     n_videos = conn.execute("SELECT count(DISTINCT video_id) FROM chunks").fetchone()[0]
     if not hits:
         return {"passages": [], "videos_with_transcripts": n_videos,
