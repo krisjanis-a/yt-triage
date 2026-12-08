@@ -23,7 +23,12 @@ def fetch(video_id: str, languages: list[str]) -> tuple[str, bool, list[list]]:
     except TranscriptsDisabled:
         raise TranscriptError("transcripts are disabled for this video")
     except CouldNotRetrieveTranscript as e:
-        raise TranscriptError(f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}")
+        name = type(e).__name__
+        if name in ("IpBlocked", "RequestBlocked"):
+            raise TranscriptError(f"{name}: YouTube is rate-limiting caption requests from this IP; "
+                                  "retry later (usually lifts within hours)")
+        first = next((ln.strip() for ln in str(e).splitlines() if ln.strip()), "")
+        raise TranscriptError(f"{name}: {first}")
     snippets = [[round(s.start, 1), s.text.replace("\n", " ")] for s in fetched.snippets]
     return t.language_code, bool(t.is_generated), snippets
 
