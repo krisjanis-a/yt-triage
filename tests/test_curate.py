@@ -84,6 +84,19 @@ def test_filters(conn):
     assert not curate.active(f())
 
 
+def test_duplicates_channel_and_overview(conn):
+    db.upsert_video(conn, "d2", source="WL", position=9, title="piano CHORDS explained", channel_title="Other",
+                    channel_id="UCother")
+    conn.execute("UPDATE videos SET channel_id='UCchan' WHERE id LIKE 'a%'")
+    conn.commit()
+    rows, _ = curate.filter_wl(conn, CFG, f(dups=1))
+    assert [r["id"] for r in rows] == ["a3", "d2"] and rows[0]["why"] == ["same title saved 2×"]
+    assert [r["id"] for r in curate.filter_wl(conn, CFG, f(cid="UCother"))[0]] == ["d2"]
+    ov = curate.overview(conn)
+    assert ov["dups"] == 2 and ov["verdicts"]["watch"]["n"] == 2 and ov["verdicts"]["untriaged"]["n"] == 1
+    assert ov["channels"][0] == {"channel_id": "UCchan", "title": "Chan", "n": 4, "hours": pytest.approx(5700 / 3600)}
+
+
 # ── proposals ──
 
 def test_propose_validates_and_skips(conn):

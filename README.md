@@ -174,14 +174,14 @@ same 26 videos, transcripts put the right video first for 93% of exact-term ques
 Apps live in `yttriage/apps/` and show as tiles under **Apps**; each opens its own page with its options and past
 results. Each one reads the local library (and may call the LLM) and saves a Markdown output.
 - **Learning plan / guide:** orders a themed playlist into stages with practice tasks.
-- **Watch Later cleanup:** what to drop from Watch Later, duplicates, deleted videos, hours saved (no LLM).
 - **Subscription digest:** what's new, grouped by verdict (no LLM).
-- **Watch Later curator** (`/curate`): filter Watch Later by keywords (title, tags, channel, topics, optionally
-  description), triage topic, meaning ("similar to"), verdict, channel rating, age, length or unavailable
-  (deleted/private), plus an optional LLM prompt filter that checks the current result (up to 600 videos) or the
-  300 best search matches. Tick videos and choose **remove from Watch Later**, **move to playlist** (default
-  `yt-purgatory`) or **copy to playlist**; they go to the **Pending** tab, where **Approve** applies them on YouTube.
-  The **Done** tab logs every applied change.
+- **Watch Later curator** (`/curate`): an overview (videos and hours per verdict, possible duplicates, most-saved
+  channels; each row filters), then filter Watch Later by keywords (title, tags, channel, topics, optionally
+  description), triage topic, meaning ("similar to"), verdict, channel, channel rating, age, length, unavailable
+  (deleted/private) or duplicate titles, plus an optional LLM prompt filter that checks the current result (up to 600
+  videos) or the 300 best search matches. Tick videos and choose **remove from Watch Later**, **move to playlist**
+  (default `yt-purgatory`) or **copy to playlist**; they go to the **Pending** tab, where **Approve** applies them on
+  YouTube. The **Done** tab logs every applied change.
 
 To add one: create `apps/<name>.py` with `APP = App(name, title, description, fields, run, icon=...)` (icon: inline
 SVG, viewBox `0 0 48 48`) where

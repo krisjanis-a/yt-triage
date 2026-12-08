@@ -494,6 +494,9 @@ def curate_page(request: Request, tab: str = "filter"):
                                                  (db.WATCH_LATER,))]
         pend = curate.pending(c)
         log_rows = curate.done_log(c) if tab == "done" else []
+        ov = curate.overview(c) if tab == "filter" else None
+        cid_title = (c.execute("SELECT max(channel_title) FROM videos WHERE channel_id=?", (f["cid"],)).fetchone()[0]
+                     if f["cid"] else "")
         topics = curate.wl_topics(c)
     finally:
         c.close()
@@ -502,7 +505,7 @@ def curate_page(request: Request, tab: str = "filter"):
     return templates.TemplateResponse(request, "curate.html", _ctx(
         request, "apps", tab=tab, cf=f, filtered=curate.active(f), rows=rows, note=note, wl_total=wl[0],
         wl_gone=wl[1], runs=runs, targets=targets, pend=pend, topics=topics, actions=curate.ACTIONS,
-        purgatory=curate.PURGATORY, log_rows=log_rows, labels=curate.LABELS,
+        purgatory=curate.PURGATORY, log_rows=log_rows, labels=curate.LABELS, ov=ov, cid_title=cid_title,
         applying=runner.JOBS.get("apply", {}).get("state") == "running", hours=sum(r["duration_s"] or 0 for r in rows) / 3600))
 
 

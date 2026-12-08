@@ -38,9 +38,9 @@ def _int(v, default=None):
 
 def clean_filters(raw: dict) -> dict:
     """Query params -> a normalized filter dict (unknown keys dropped, numbers parsed)."""
-    f = {k: str(raw.get(k, "") or "").strip() for k in ("kw", "topic", "similar", "verdict", "channel")}
-    f.update(kw_desc=str(raw.get("kw_desc", "")) in ("1", "on", "true"),
-             unavailable=str(raw.get("unavailable", "")) in ("1", "on", "true"),
+    f = {k: str(raw.get(k, "") or "").strip() for k in ("kw", "topic", "similar", "verdict", "channel", "cid")}
+    flag = lambda k: str(raw.get(k, "")) in ("1", "on", "true")  # noqa: E731
+    f.update(kw_desc=flag("kw_desc"), unavailable=flag("unavailable"), dups=flag("dups"),
              similar_n=max(1, min(_int(raw.get("similar_n"), 50), 500)),
              rmin=_int(raw.get("rmin")), rmax=_int(raw.get("rmax")), older=_int(raw.get("older")),
              longer=_int(raw.get("longer")), shorter=_int(raw.get("shorter")), run=_int(raw.get("run")))
@@ -50,7 +50,7 @@ def clean_filters(raw: dict) -> dict:
 
 
 def active(f: dict) -> bool:
-    return any(f[k] for k in ("kw", "topic", "similar", "verdict", "channel", "unavailable", "run")) or any(
+    return any(f[k] for k in ("kw", "topic", "similar", "verdict", "channel", "cid", "unavailable", "dups", "run")) or any(
         f[k] is not None for k in ("rmin", "rmax", "older", "longer", "shorter"))
 
 
@@ -73,6 +73,14 @@ def filter_wl(conn, cfg: dict, f: dict) -> tuple[list[dict], str]:
     if f["channel"]:
         where.append("v.channel_title LIKE ?")
         args.append(f"%{f['channel']}%")
+    if f["cid"]:
+        where.append("v.channel_id = ?")
+        args.append(f["cid"])
+    if f["dups"]:  # same title saved more than once (re-uploads, mirrors); grouped so the copies sit together
+        where.append(f"""lower(v.title) IN (SELECT lower(v2.title) FROM video_sources s2 JOIN videos v2 ON v2.id=s2.video_id
+                         WHERE s2.source='{db.WATCH_LATER}' AND v2.title NOT IN ({','.join('?' * len(GONE_TITLES))})
+                         GROUP BY lower(v2.title) HAVING count(*) > 1)""")
+        args += GONE_TITLES
     if f["rmin"] is not None:
         where.append("cr.rating >= ?")
         args.append(f["rmin"])
@@ -88,7 +96,8 @@ def filter_wl(conn, cfg: dict, f: dict) -> tuple[list[dict], str]:
     if f["shorter"] is not None:
         where.append("v.duration_s < ?")
         args.append(f["shorter"] * 60)
-    sql = _ROW_SQL + "".join(f" AND {w}" for w in where) + " ORDER BY s.position"
+    sql = _ROW_SQL + "".join(f" AND {w}" for w in where) + (" ORDER BY lower(v.title), s.position" if f["dups"]
+                                                             else " ORDER BY s.position")
     rows = [dict(r) | {"why": []} for r in conn.execute(sql, args)]
     note = ""
 
@@ -124,11 +133,37 @@ def filter_wl(conn, cfg: dict, f: dict) -> tuple[list[dict], str]:
             r["why"].append("similar" + (f" (relevance {h['relevance']:.1f})" if "relevance" in h else
                                          f" (similarity {h['similarity']:.2f})" if "similarity" in h else ""))
             rows.append(r)
+    if f["dups"]:
+        n = {}
+        for r in rows:
+            n[r["title"].lower()] = n.get(r["title"].lower(), 0) + 1
+        for r in rows:
+            r["why"].append(f"same title saved {n[r['title'].lower()]}×")
     for r in rows:
         if r["title"] in GONE_TITLES:
             r["why"].insert(0, "unavailable")
         r["pending"] = [p.split("\x1f") for p in r["pending"].split("\x1e")] if r["pending"] else []
     return rows, note
+
+
+def overview(conn, top: int = 10) -> dict:
+    """Watch Later at a glance: videos and hours per verdict, duplicates, unavailable, most-saved channels."""
+    wl = db.WATCH_LATER
+    verdicts = {(r[0] or "untriaged"): {"n": r[1], "hours": (r[2] or 0) / 3600} for r in conn.execute(
+        f"""SELECT v.verdict, count(*), sum(v.duration_s) FROM video_sources s JOIN videos v ON v.id=s.video_id
+            WHERE s.source='{wl}' AND v.title NOT IN ({','.join('?' * len(GONE_TITLES))}) GROUP BY v.verdict""",
+        GONE_TITLES)}
+    dups = conn.execute(f"""SELECT coalesce(sum(n), 0) FROM (SELECT count(*) n FROM video_sources s
+                            JOIN videos v ON v.id=s.video_id WHERE s.source='{wl}'
+                            AND v.title NOT IN ({','.join('?' * len(GONE_TITLES))})
+                            GROUP BY lower(v.title) HAVING count(*) > 1)""", GONE_TITLES).fetchone()[0]
+    channels = [dict(r) for r in conn.execute(
+        f"""SELECT v.channel_id, max(v.channel_title) AS title, count(*) AS n,
+                   coalesce(sum(v.duration_s), 0) / 3600.0 AS hours
+            FROM video_sources s JOIN videos v ON v.id=s.video_id
+            WHERE s.source='{wl}' AND v.channel_id <> '' GROUP BY v.channel_id ORDER BY n DESC LIMIT ?""", (top,))]
+    return {"verdicts": verdicts, "dups": dups, "channels": channels,
+            "hours": sum(v["hours"] for v in verdicts.values())}
 
 
 def wl_topics(conn, limit: int = 80) -> list[tuple[str, int]]:

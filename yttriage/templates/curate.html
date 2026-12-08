@@ -27,6 +27,13 @@
   .actbar input { width:220px; }
   h3.grp { font-size:15px; margin:18px 0 6px; }
   #cf-msg { white-space:pre-line; }
+  .ov { display:grid; grid-template-columns:minmax(260px, 1fr) minmax(260px, 1fr); gap:6px 28px; }
+  @media (max-width: 800px) { .ov { grid-template-columns:1fr; } }
+  .ov table { width:100%; border-collapse:collapse; font-size:13px; }
+  .ov td { padding:3px 6px; border-bottom:1px solid var(--line); }
+  .ov td.r { text-align:right; white-space:nowrap; color:var(--muted); }
+  .ov a { text-decoration:none; color:var(--fg); } .ov a:hover { text-decoration:underline; }
+  .ov h4 { margin:0 0 4px; font-size:13px; color:var(--muted); font-weight:500; }
 {% endblock %}
 {% block main %}
 <div class="crumb"><a href="/apps">← Apps</a></div>
@@ -43,6 +50,32 @@
 </nav>
 
 {% if tab == 'filter' %}
+{% if ov %}
+<details class="card" {{ 'open' if not filtered }}>
+  <summary style="cursor:pointer"><b>Overview</b> <span class="muted small">· {{ '%.0f'|format(ov.hours) }} h of watchable
+    videos{% if ov.dups %} · {{ ov.dups }} possible duplicates{% endif %} · click a row to filter</span></summary>
+  <div class="ov" style="margin-top:10px">
+    <div><h4>By triage verdict</h4><table>
+      {% for v, label in [('watch', 'watch'), ('summary', 'summary'), ('skip', 'skip'), ('untriaged', 'not triaged')] %}
+        {% set d = ov.verdicts.get(v) %}{% if d %}
+        <tr><td><a href="/curate?verdict={{ v }}">{% if v != 'untriaged' %}<span class="badge v-{{ v }}">{{ label }}</span>{% else %}{{ label }}{% endif %}</a></td>
+          <td class="r">{{ d.n }} videos</td><td class="r">{{ '%.1f'|format(d.hours) }} h</td></tr>{% endif %}
+      {% endfor %}
+      <tr><td><a href="/curate?dups=1">possible duplicates</a></td><td class="r">{{ ov.dups }} videos</td><td></td></tr>
+      <tr><td><a href="/curate?unavailable=1">unavailable</a></td><td class="r">{{ wl_gone }} videos</td><td></td></tr>
+    </table>
+    {% if ov.verdicts.get('skip') %}<p class="muted small" style="margin:6px 0 0">Removing the skip videos saves
+      {{ '%.1f'|format(ov.verdicts.skip.hours) }} h; reading summaries instead of watching the summary ones saves
+      {{ '%.1f'|format(ov.verdicts.summary.hours if ov.verdicts.get('summary') else 0) }} h.</p>{% endif %}</div>
+    <div><h4>Most-saved channels</h4><table>
+      {% for ch in ov.channels %}
+        <tr><td><a href="/curate?cid={{ ch.channel_id }}">{{ ch.title or ch.channel_id }}</a></td>
+          <td class="r">{{ ch.n }} videos</td><td class="r">{{ '%.1f'|format(ch.hours) }} h</td></tr>
+      {% endfor %}
+    </table></div>
+  </div>
+</details>
+{% endif %}
 <form class="card" method="get" action="/curate" id="ff">
   <div class="grid">
     <div class="wide"><label for="kw">Keywords (comma-separated, any matches)</label>
@@ -72,7 +105,10 @@
     <div><label for="run">Prompt filter result</label>
       <select id="run" name="run"><option value="">none</option>
         {% for r in runs %}<option value="{{ r.id }}" {{ 'selected' if cf.run == r.id }}>#{{ r.id }} · {{ r.matched }}/{{ r.candidates }} · {{ r.prompt[:50] }}</option>{% endfor %}</select></div>
-    <div><label>&nbsp;</label><label class="chk"><input type="checkbox" name="unavailable" value="1" {{ 'checked' if cf.unavailable }}> only unavailable (deleted / private)</label></div>
+    <div><label>&nbsp;</label><label class="chk"><input type="checkbox" name="unavailable" value="1" {{ 'checked' if cf.unavailable }}> only unavailable (deleted / private)</label>
+      <label class="chk"><input type="checkbox" name="dups" value="1" {{ 'checked' if cf.dups }}> only possible duplicates (same title)</label></div>
+    {% if cf.cid %}<div><label>Channel</label><input type="hidden" name="cid" value="{{ cf.cid }}">
+      <span class="badge">{{ cid_title or cf.cid }}</span> <a class="small" href="#" onclick="this.parentElement.remove();document.getElementById('ff').submit();return false">clear</a></div>{% endif %}
   </div>
   <div class="bar" style="margin-top:14px">
     <button class="primary">Apply filters</button>
@@ -129,7 +165,8 @@
   {% else %}<div class="empty">No Watch Later videos match these filters.</div>{% endif %}
 {% else %}
   <div class="empty">Set a filter above to list Watch Later videos.
-    {% if wl_gone %}<br><a href="/curate?unavailable=1">Show the {{ wl_gone }} unavailable videos</a>{% endif %}</div>
+    {% if wl_gone %}<br><a href="/curate?unavailable=1">Show the {{ wl_gone }} unavailable videos</a>{% endif %}
+    {% if ov and ov.dups %}<br><a href="/curate?dups=1">Show the {{ ov.dups }} possible duplicates</a>{% endif %}</div>
 {% endif %}
 
 {% elif tab == 'pending' %}

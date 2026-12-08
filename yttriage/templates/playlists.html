@@ -68,7 +68,7 @@
   <div class="acts">
     <button class="ghost" onclick="imp({{ p.url|tojson }}.includes('list=WL') ? 'WL' : {{ p.url|tojson }})">Refresh</button>
     {% if p.untriaged %}<button onclick="triage('{{ p.id }}', {{ p.untriaged }})">Triage</button>{% endif %}
-    {% if p.id == 'WL' %}<a href="/apps/watch_later_cleanup"><button class="ghost">Cleanup report</button></a>
+    {% if p.id == 'WL' %}<a href="/curate"><button class="ghost">Curate</button></a>
     {% else %}<a href="/apps/learning_plan?playlist={{ p.id|urlencode }}"><button class="ghost">Learning plan</button></a>{% endif %}
     <button class="ghost" onclick="del('{{ p.id }}', this)">Remove</button>
   </div>
