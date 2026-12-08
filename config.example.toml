@@ -53,3 +53,10 @@ auto = true                # embed new and changed videos after each poll / impo
 #          "sqlite-vec" vectors queried inside SQLite, no load step or RAM copy; wins on very large libraries
 #          compare on your data: `yttriage bench-vectors`
 backend = "numpy"
+
+[rerank]
+# Re-score the top candidates of semantic / transcript search with a local cross-encoder (reads query and text
+# together: slower, more precise). ~0.6 s per search on CPU for 30 videos. Counts as AI for the kill switch.
+enabled = true
+model = "Xenova/ms-marco-MiniLM-L-6-v2"   # 80 MB, downloaded once into data/models
+candidates = 30                           # how many hybrid results get re-scored

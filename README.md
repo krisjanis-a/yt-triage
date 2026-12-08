@@ -136,6 +136,12 @@ fused by Reciprocal Rank Fusion (ranks only, `1/(60 + rank)` summed), and each r
 `vector`, `keyword` or `both`. The keyword index needs no model, so with AI off the CLI search still runs keyword-only.
 It is rebuilt when videos, summaries or chunks change (about 0.2 s for 3,400 videos).
 
+**Reranking** (`[rerank]`, on by default; CLI `--no-rerank`): the top 30 hybrid results are re-scored by a local
+cross-encoder (`ms-marco-MiniLM-L-6-v2`, 80 MB), which reads query and text together instead of comparing two
+precomputed vectors. Its score (`relevance`) is more absolute than similarity: here, real matches scored about -0.5 to
++8, and when nothing fits every candidate is below about -6, so the result carries a note saying so. Costs ~0.6-0.9 s
+per search on CPU (vs ~30 ms without); counts as AI for the kill switch.
+
 ## Mini-apps
 Apps live in `yttriage/apps/` and show as tiles under **Apps**; each opens its own page with its options and past
 results. Each one reads the local library (and may call the LLM) and saves a Markdown output.
@@ -155,7 +161,7 @@ and `llm.get(cfg)` for the model. Apps don't import `core`: going through the co
 - `yttriage import-history watch-history.json|takeout.zip` · `yttriage sync-history [--limit 1000]`
 - `yttriage add-channel @handle [--priority always|normal|mute]`
 - `yttriage summarize <video_id>` (prints Markdown)
-- `yttriage embed [--limit N]` · `yttriage search "query" [-k 15] [--status all] [-m hybrid|vector|keyword] [-t [--video=ID]]`
+- `yttriage embed [--limit N]` · `yttriage search "query" [-k 15] [--status all] [-m hybrid|vector|keyword] [--no-rerank] [-t [--video=ID]]`
 - `yttriage fetch-transcripts [--verdict watch] [--source WL] [--limit 20] [--delay 5]`
 - `yttriage bench-vectors [--sizes 10000,100000,300000]` (temporary DB; changes nothing)
 - `yttriage mcp`

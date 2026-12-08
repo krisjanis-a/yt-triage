@@ -18,7 +18,8 @@ def _logging(stdout: bool = True):
 
 def _sim(hit: dict) -> str:
     """similarity column for search output; keyword-only hits have none."""
-    return f"{hit['similarity']:.3f}" if "similarity" in hit else "  -  "
+    sim = f"{hit['similarity']:.3f}" if "similarity" in hit else "  -  "
+    return f"{hit['relevance']:6.2f}  {sim}" if "relevance" in hit else sim
 
 
 def main():
@@ -53,6 +54,7 @@ def main():
     q.add_argument("-t", "--transcripts", action="store_true", help="search transcript passages instead of videos")
     q.add_argument("--video", default="", help="with -t: search inside one video")
     q.add_argument("-m", "--mode", default="hybrid", choices=["hybrid", "vector", "keyword"])
+    q.add_argument("--no-rerank", action="store_true", help="skip the cross-encoder reranking step")
     ft = sub.add_parser("fetch-transcripts", help="fetch missing transcripts slowly (for transcript search)")
     ft.add_argument("--verdict", default="watch", help="watch | summary | skip | '' = any (default: watch)")
     ft.add_argument("--source", default="", help="sub | WL | playlist id")
@@ -113,13 +115,14 @@ def main():
         from . import tools
         if args.transcripts:
             res = tools.search_transcripts(conn, cfg, args.query, args.video, status=args.status, limit=args.k,
-                                           mode=args.mode)
+                                           mode=args.mode, rerank=False if args.no_rerank else None)
             for p in res["passages"]:
                 print(f"{_sim(p)}  {p['match']:7}  {p['title'][:60]}  @ {p['at']}  {p['url']}\n"
                       f"                {p['text'][:220]}")
             print(res.get("note") or f"({res['videos_with_transcripts']} videos with transcripts indexed)")
             return
-        res = tools.semantic_search(conn, cfg, args.query, status=args.status, limit=args.k, mode=args.mode)
+        res = tools.semantic_search(conn, cfg, args.query, status=args.status, limit=args.k, mode=args.mode,
+                                    rerank=False if args.no_rerank else None)
         for v in res["videos"]:
             print(f"{_sim(v)}  {v['match']:7}  {v.get('verdict', '-'):7}  {v['title'][:80]}  ({v['channel']})")
         if res.get("note"):

@@ -70,12 +70,15 @@ def search_videos(conn, query: str = "", verdict: str = "", source: str = "", st
 
 
 def _hit(h: dict) -> dict:
-    """match: found by meaning (vector), exact words (keyword) or both; similarity only when the vector side found it."""
-    return {"match": h["match"], **({"similarity": round(h["similarity"], 3)} if "similarity" in h else {})}
+    """match: found by meaning (vector), exact words (keyword) or both; similarity only when the vector side found it;
+    relevance = reranker score when reranking ran."""
+    return {"match": h["match"], **({"similarity": round(h["similarity"], 3)} if "similarity" in h else {}),
+            **({"relevance": round(h["relevance"], 2)} if "relevance" in h else {})}
 
 
 def semantic_search(conn, cfg: dict, query: str, verdict: str = "", source: str = "", status: str = "open",
-                    channel: str = "", min_score: int | None = None, limit: int = 20, mode: str = "hybrid") -> dict:
+                    channel: str = "", min_score: int | None = None, limit: int = 20, mode: str = "hybrid",
+                    rerank: bool | None = None) -> dict:
     """Videos by meaning and exact words (hybrid), best match first. Same filters as search_videos."""
     from . import hybrid
     if mode not in hybrid.MODES:
@@ -84,7 +87,7 @@ def semantic_search(conn, cfg: dict, query: str, verdict: str = "", source: str 
     allowed = None
     if where:
         allowed = {r[0] for r in conn.execute("SELECT v.id FROM videos v WHERE " + " AND ".join(where), args)}
-    hits, note = hybrid.search(conn, cfg, query, allowed, max(1, min(limit, 100)), mode)
+    hits, note = hybrid.search(conn, cfg, query, allowed, max(1, min(limit, 100)), mode, rerank)
     if not hits:
         n = conn.execute("SELECT count(*) FROM embeddings").fetchone()[0]
         return {"videos": [], "note": note or ("no matches" if n or mode == "keyword"
@@ -96,7 +99,7 @@ def semantic_search(conn, cfg: dict, query: str, verdict: str = "", source: str 
 
 
 def search_transcripts(conn, cfg: dict, query: str, video_id: str = "", verdict: str = "", source: str = "",
-                       status: str = "all", limit: int = 8, mode: str = "hybrid") -> dict:
+                       status: str = "all", limit: int = 8, mode: str = "hybrid", rerank: bool | None = None) -> dict:
     """Transcript passages by meaning and exact words, each with a timestamped link. Only covers videos whose
     transcript is stored."""
     from . import hybrid
@@ -110,7 +113,8 @@ def search_transcripts(conn, cfg: dict, query: str, video_id: str = "", verdict:
     allowed = ({r[0] for r in conn.execute("SELECT v.id FROM videos v WHERE " + " AND ".join(where), args)}
                if where else None)
     hits, note = hybrid.search_chunks(conn, cfg, query, allowed, max(1, min(limit, 30)),
-                                      per_video=10 if video_id else 2, video_id=video_id, mode=mode)
+                                      per_video=10 if video_id else 2, video_id=video_id, mode=mode,
+                                      use_rerank=rerank)
     n_videos = conn.execute("SELECT count(DISTINCT video_id) FROM chunks").fetchone()[0]
     if not hits:
         return {"passages": [], "videos_with_transcripts": n_videos,
@@ -207,8 +211,8 @@ CHAT_TOOLS = [
     {"name": "semantic_search", "description": "Find videos by meaning and exact words (hybrid: embeddings + keyword "
      "index, fused by rank), e.g. 'beginner woodworking' also finds 'my first workbench', and 'RP2040' finds that exact "
      "chip. Use for topic questions; search_videos for pure filtering. Each result says match: both | vector | "
-     "keyword; similarity (vector side only) is relative, no fixed cutoff: judge relevance from titles and drop "
-     "off-topic ones. Same filters as search_videos.",
+     "keyword; similarity (vector side only) is relative. relevance (reranker score) is more absolute: > 0 usually "
+     "relevant, below about -5 usually unrelated; a note says when nothing fits. Same filters as search_videos.",
      "input_schema": {"type": "object", "properties": {
          "query": {"type": "string"}, "verdict": {"type": "string", "enum": ["", *db.VERDICTS]},
          "source": {"type": "string"}, "status": {"type": "string"}, "channel": {"type": "string"},
@@ -217,7 +221,7 @@ CHAT_TOOLS = [
     {"name": "search_transcripts", "description": "Find what was actually said in videos: transcript passages by "
      "meaning and exact words (hybrid), each with a timestamped link. Only covers videos whose transcript is stored "
      "(see videos_with_transcripts). Use video_id to search inside one video. Cite passages with their timestamp "
-     "link. Similarity is only relative.",
+     "link. relevance > 0 usually relevant, below about -5 usually unrelated.",
      "input_schema": {"type": "object", "properties": {
          "query": {"type": "string"}, "video_id": {"type": "string"},
          "verdict": {"type": "string", "enum": ["", *db.VERDICTS]}, "source": {"type": "string"},

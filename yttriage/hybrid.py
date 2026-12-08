@@ -15,7 +15,7 @@ import json
 import logging
 import re
 
-from . import db, embed, llm
+from . import db, embed, llm, rerank
 
 log = logging.getLogger(__name__)
 
@@ -124,52 +124,109 @@ def _match(r: dict) -> str:
 
 
 MODES = ("hybrid", "vector", "keyword")
+AI_OFF = "AI is off, so only the keyword half ran (exact words, no meaning)"
 
 
-def search(conn, cfg: dict, query: str, allowed: set[str] | None = None, k: int = 20,
-           mode: str = "hybrid") -> tuple[list[dict], str]:
-    """Videos: ([{"video_id", "score", "match", "similarity"?}], note) best first. mode: hybrid | vector | keyword."""
+def _join(*notes: str) -> str:
+    return "; ".join(n for n in notes if n)
+
+
+def _retrieve(conn, cfg: dict, kind: str, query: str, allowed, n: int, mode: str, video_id: str = ""):
+    """Both retrieval lists, n deep each, fused. -> ([(id, rrf score, ranks)], {id: similarity}, {id: video_id}, note)"""
     vec, kw, note = [], [], ""
     if mode in ("hybrid", "vector"):
         try:
-            vec = embed.search(conn, cfg, query, allowed, k if mode == "vector" else max(k, DEPTH))
+            if kind == "videos":
+                vec = [{"id": v, "video_id": v, "similarity": s} for v, s in embed.search(conn, cfg, query, allowed, n)]
+            else:
+                vec = [{"id": h["chunk_id"], **h} for h in
+                       embed.search_chunks(conn, cfg, query, allowed, n, per_video=n, video_id=video_id)]
         except llm.LLMDisabled:
             if mode == "vector":
                 raise
-            note = "AI is off, so only the keyword half ran (exact words, no meaning)"
+            note = AI_OFF
     if mode in ("hybrid", "keyword"):
-        kw = keyword(conn, "videos", query, allowed, k if mode == "keyword" else max(k, DEPTH))
-    sim = dict(vec)
-    fused = rrf({"vector": [v for v, _ in vec], "keyword": [v for v, _ in kw]})[:k]
-    return [{"video_id": vid, "score": s, "match": _match(r), **({"similarity": sim[vid]} if vid in sim else {})}
-            for vid, s, r in fused], note
+        kw = [(r[0], r[0] if kind == "videos" else r[1]) for r in keyword(conn, kind, query, allowed, n, video_id)]
+    owner = {h["id"]: h["video_id"] for h in vec} | dict(kw)
+    sim = {h["id"]: h["similarity"] for h in vec}
+    return rrf({"vector": [h["id"] for h in vec], "keyword": [i for i, _ in kw]}), sim, owner, note
+
+
+def _texts(conn, kind: str, ids: list) -> list[str]:
+    """What the cross-encoder reads: the embedded video text (cut) or the chunk with its title header."""
+    q = ",".join("?" * len(ids))
+    if kind == "videos":
+        rows = {r["id"]: r for r in conn.execute(embed.ROWS_SQL + f" WHERE v.id IN ({q})", ids)}
+        return [embed.doc_text(rows[i])[:rerank.VIDEO_CHARS] if i in rows else "" for i in ids]
+    rows = {r[0]: embed.chunk_header(r[1] or "", r[2] or "") + r[3] for r in conn.execute(
+        f"SELECT c.id, v.title, v.channel_title, c.text FROM chunks c JOIN videos v ON v.id=c.video_id "
+        f"WHERE c.id IN ({q})", ids)}
+    return [rows.get(i, "") for i in ids]
+
+
+def _rerank(conn, cfg: dict, kind: str, query: str, items: list[dict]) -> tuple[list[dict], str]:
+    """Re-order candidates by cross-encoder relevance; adds "relevance" to each."""
+    if not items:
+        return items, ""
+    try:
+        scores = rerank.score(cfg, query, _texts(conn, kind, [it["id"] for it in items]))
+    except llm.LLMDisabled:
+        return items, "not reranked (AI is off)"
+    for it, sc in zip(items, scores):
+        it["relevance"] = sc
+    items.sort(key=lambda it: -it["relevance"])
+    best = items[0]["relevance"]
+    if best < rerank.NO_MATCH_BELOW:
+        return items, f"nothing looks clearly relevant (best reranker score {best:.1f}); the library may not cover this"
+    return items, ""
+
+
+def _use_rerank(cfg: dict, flag: bool | None) -> bool:
+    return cfg["rerank"]["enabled"] if flag is None else flag
+
+
+def _item(i, s: float, r: dict, sim: dict, owner: dict) -> dict:
+    return {"id": i, "video_id": owner[i], "score": s, "match": _match(r),
+            **({"similarity": sim[i]} if i in sim else {})}
+
+
+def search(conn, cfg: dict, query: str, allowed: set[str] | None = None, k: int = 20, mode: str = "hybrid",
+           use_rerank: bool | None = None) -> tuple[list[dict], str]:
+    """Videos: ([{"video_id", "score", "match", "similarity"?, "relevance"?}], note) best first.
+    mode: hybrid | vector | keyword. use_rerank: None = [rerank] enabled in config."""
+    rr = _use_rerank(cfg, use_rerank)
+    n = max(k, cfg["rerank"]["candidates"]) if rr else k
+    fused, sim, owner, note = _retrieve(conn, cfg, "videos", query, allowed, max(n, DEPTH) if mode == "hybrid" else n,
+                                        mode)
+    items = [_item(i, s, r, sim, owner) for i, s, r in fused[:n]]
+    if rr:
+        items, rnote = _rerank(conn, cfg, "videos", query, items)
+        note = _join(note, rnote)
+    return items[:k], note
+
+
+def _cap(items: list[dict], per_video: int, k: int) -> list[dict]:
+    out, seen = [], {}
+    for it in items:
+        if seen.get(it["video_id"], 0) < per_video:
+            seen[it["video_id"]] = seen.get(it["video_id"], 0) + 1
+            out.append(it)
+            if len(out) >= k:
+                break
+    return out
 
 
 def search_chunks(conn, cfg: dict, query: str, allowed: set[str] | None = None, k: int = 10, per_video: int = 2,
-                  video_id: str = "", mode: str = "hybrid") -> tuple[list[dict], str]:
-    """Transcript passages: ([{"chunk_id", "video_id", "score", "match", "similarity"?}], note). The per-video cap is
-    applied after fusion, so both lists compete for the slots first."""
-    depth = max(k * per_video, DEPTH)
-    vec, kw, note = [], [], ""
-    if mode in ("hybrid", "vector"):
-        try:
-            vec = embed.search_chunks(conn, cfg, query, allowed, depth, per_video=depth, video_id=video_id)
-        except llm.LLMDisabled:
-            if mode == "vector":
-                raise
-            note = "AI is off, so only the keyword half ran (exact words, no meaning)"
-    if mode in ("hybrid", "keyword"):
-        kw = keyword(conn, "chunks", query, allowed, depth, video_id)
-    owner = {h["chunk_id"]: h["video_id"] for h in vec} | {c: v for c, v, _ in kw}
-    sim = {h["chunk_id"]: h["similarity"] for h in vec}
-    out, seen = [], {}
-    for cid, s, r in rrf({"vector": [h["chunk_id"] for h in vec], "keyword": [c for c, _, _ in kw]}):
-        vid = owner[cid]
-        if seen.get(vid, 0) >= per_video:
-            continue
-        seen[vid] = seen.get(vid, 0) + 1
-        out.append({"chunk_id": cid, "video_id": vid, "score": s, "match": _match(r),
-                    **({"similarity": sim[cid]} if cid in sim else {})})
-        if len(out) >= k:
-            break
-    return out, note
+                  video_id: str = "", mode: str = "hybrid", use_rerank: bool | None = None) -> tuple[list[dict], str]:
+    """Transcript passages: ([{"chunk_id", "video_id", "score", "match", "similarity"?, "relevance"?}], note).
+    The per-video cap is applied after fusion (and after reranking), so all candidates compete for the slots first;
+    before reranking a looser cap keeps one long video from filling the whole candidate pool."""
+    rr = _use_rerank(cfg, use_rerank)
+    n = max(k, cfg["rerank"]["candidates"]) if rr else k
+    fused, sim, owner, note = _retrieve(conn, cfg, "chunks", query, allowed, max(k * per_video, n, DEPTH), mode,
+                                        video_id)
+    items = _cap([_item(i, s, r, sim, owner) for i, s, r in fused], max(per_video, 3) if rr else per_video, n)
+    if rr:
+        items, rnote = _rerank(conn, cfg, "chunks", query, items)
+        note = _join(note, rnote)
+    return [{"chunk_id": it.pop("id"), **it} for it in _cap(items, per_video, k)], note

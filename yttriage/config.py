@@ -18,6 +18,7 @@ DEFAULTS = {
                "max_duration_s": 0, "use_comments": True},
     "embed": {"provider": "local", "model": "BAAI/bge-small-en-v1.5", "base_url": "", "auto": True,
               "backend": "numpy"},
+    "rerank": {"enabled": True, "model": "Xenova/ms-marco-MiniLM-L-6-v2", "candidates": 30},
 }
 
 
