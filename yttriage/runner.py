@@ -6,7 +6,7 @@ import time
 import traceback
 from datetime import datetime, timedelta, timezone
 
-from . import core, db, triage
+from . import core, db, embed, llm, triage
 from .config import db_path, load_config
 
 log = logging.getLogger(__name__)
@@ -124,7 +124,20 @@ def cycle(c, cfg, progress) -> dict:
     if cfg["triage"]["auto"]:
         progress("triaging new videos")
         out["triage"] = triage.run(c, cfg, progress=progress)
+    _embed(c, cfg, progress)  # after triage: topics and reason are part of the embedded text
     return out
+
+
+def _embed(c, cfg, progress):
+    """Keep semantic search current. Never fails the job: search just lags until the next run."""
+    if not cfg["embed"]["auto"]:
+        return
+    try:
+        embed.index_all(c, cfg, progress=progress)
+    except llm.LLMDisabled:
+        pass
+    except Exception as e:  # noqa: BLE001 - search index is secondary
+        log.warning("embeddings: %s", e)
 
 
 def triage_job(c, cfg, progress, limit=None, ids=None) -> dict:
@@ -148,6 +161,7 @@ def import_job(c, cfg, progress, url: str) -> dict:
         core.fill_channel_thumbs(c)
     except Exception as e:  # noqa: BLE001 - avatars are cosmetic
         log.warning("channel avatars: %s", e)
+    _embed(c, cfg, progress)
     return out
 
 
@@ -155,6 +169,7 @@ def summarize_job(c, cfg, progress, vid: str) -> dict:
     from . import summarize
     progress("fetching transcript and writing summary")
     summarize.summarize(c, cfg, vid)
+    _embed(c, cfg, progress)  # new transcript -> chunks; new summary -> video vector changes
     return {"video": vid}
 
 

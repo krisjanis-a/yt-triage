@@ -262,3 +262,39 @@ def get_transcript(conn, cfg: dict, vid: str, refresh: bool = False) -> dict:
                         VALUES(?,NULL,?,?)""", (vid, str(e), db.now()))
         conn.commit()
         return {"error": str(e)}
+
+
+def fetch_transcripts(conn, cfg: dict, verdict: str = "watch", source: str = "", limit: int = 20,
+                      delay_s: float = 5.0, progress=None) -> dict:
+    """Fetch transcripts for videos that have none yet, slowly. Explicit only (CLI), never automatic: triage never
+    needs transcripts, and YouTube blocks the IP after a few dozen requests (seen: ~25 at 2 s spacing; the block lifts
+    after a while). Stops after 3 failures in a row that look like blocking."""
+    import time
+    # missing, or failed for a reason that may pass (blocked, network); disabled / none available are final
+    where, args = ["""NOT EXISTS (SELECT 1 FROM transcripts t WHERE t.video_id=v.id AND (t.snippets IS NOT NULL
+                      OR t.error LIKE '%disabled%' OR t.error LIKE '%no transcripts%'))""", "v.is_short=0"], []
+    if verdict:
+        where.append("v.verdict=?")
+        args.append(verdict)
+    if source:
+        where.append("EXISTS (SELECT 1 FROM video_sources s WHERE s.video_id=v.id AND s.source=?)")
+        args.append(source)
+    ids = [r[0] for r in conn.execute(f"SELECT v.id FROM videos v WHERE {' AND '.join(where)} "
+                                      "ORDER BY v.score DESC LIMIT ?", [*args, limit])]
+    ok = failed = streak = 0
+    for n, vid in enumerate(ids, 1):
+        if progress:
+            progress(f"transcript {n} of {len(ids)}")
+        t = get_transcript(conn, cfg, vid)
+        if "error" not in t:
+            ok, streak = ok + 1, 0
+        else:
+            failed += 1
+            permanent = "disabled" in t["error"] or "no transcripts" in t["error"]
+            streak = 0 if permanent else streak + 1
+            if streak >= 3:
+                log.warning("transcripts: stopping, looks blocked: %s", t["error"])
+                return {"fetched": ok, "failed": failed, "stopped": t["error"]}
+        if n < len(ids):
+            time.sleep(delay_s)
+    return {"fetched": ok, "failed": failed}

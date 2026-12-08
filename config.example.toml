@@ -36,3 +36,16 @@ skip_shorts = true         # Shorts go straight to "skip" without an LLM call
 min_duration_s = 0         # shorter videos -> skip (0 = off)
 max_duration_s = 0         # longer videos -> skip (0 = off)
 use_comments = true        # include top comments in triage (needs YOUTUBE_API_KEY; 1 quota unit per video)
+
+[embed]
+# Semantic search ("videos about X" even when the words differ). One vector per video, stored in the DB.
+# provider: "local"  fastembed on CPU; the model (~70 MB) downloads once into data/models; text stays on this machine
+#           "openai" any OpenAI-compatible /embeddings endpoint (base_url as in [llm]; OPENAI_API_KEY in .env)
+#                    e.g. model = "text-embedding-3-small", or Ollama: base_url = "http://localhost:11434/v1",
+#                    model = "nomic-embed-text"
+# Changing the model re-embeds everything on the next run.
+# Multilingual alternative (local): "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+provider = "local"
+model = "BAAI/bge-small-en-v1.5"
+base_url = ""
+auto = true                # embed new and changed videos after each poll / import

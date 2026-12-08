@@ -35,6 +35,19 @@ def main():
     a.add_argument("--priority", default="normal", choices=["always", "normal", "mute"])
     sm = sub.add_parser("summarize", help="summarize one video and print the Markdown")
     sm.add_argument("video_id")
+    e = sub.add_parser("embed", help="embed new/changed videos for semantic search")
+    e.add_argument("--limit", type=int)
+    q = sub.add_parser("search", help="semantic search from the terminal (for trying out queries)")
+    q.add_argument("query")
+    q.add_argument("-k", type=int, default=15)
+    q.add_argument("--status", default="all", help="open | new | saved | done | hidden | all (default: all)")
+    q.add_argument("-t", "--transcripts", action="store_true", help="search transcript passages instead of videos")
+    q.add_argument("--video", default="", help="with -t: search inside one video")
+    ft = sub.add_parser("fetch-transcripts", help="fetch missing transcripts slowly (for transcript search)")
+    ft.add_argument("--verdict", default="watch", help="watch | summary | skip | '' = any (default: watch)")
+    ft.add_argument("--source", default="", help="sub | WL | playlist id")
+    ft.add_argument("--limit", type=int, default=20)
+    ft.add_argument("--delay", type=float, default=5.0, help="seconds between requests")
     sub.add_parser("mcp", help="MCP server on stdio for Claude Code / Claude Desktop")
     ai = sub.add_parser("ai", help="AI kill switch: on | off | status")
     ai.add_argument("state", choices=["on", "off", "status"])
@@ -70,6 +83,29 @@ def main():
         out = core.sync_subscriptions(conn, cfg)
     elif args.cmd == "add-channel":
         out = dict(zip(("id", "title"), core.add_channel(conn, cfg, args.url, args.priority)))
+    elif args.cmd == "embed":
+        from . import embed
+        say = lambda m: print(m, flush=True)  # noqa: E731
+        out = {**embed.index(conn, cfg, progress=say, limit=args.limit), **embed.index_transcripts(conn, cfg, say)}
+    elif args.cmd == "fetch-transcripts":
+        from . import embed
+        say = lambda m: print(m, flush=True)  # noqa: E731
+        out = core.fetch_transcripts(conn, cfg, args.verdict, args.source, args.limit, args.delay, say)
+        out.update(embed.index_transcripts(conn, cfg, say))
+    elif args.cmd == "search":
+        from . import tools
+        if args.transcripts:
+            res = tools.search_transcripts(conn, cfg, args.query, args.video, status=args.status, limit=args.k)
+            for p in res["passages"]:
+                print(f"{p['similarity']:.3f}  {p['title'][:60]}  @ {p['at']}  {p['url']}\n       {p['text'][:220]}")
+            print(res.get("note") or f"({res['videos_with_transcripts']} videos with transcripts indexed)")
+            return
+        res = tools.semantic_search(conn, cfg, args.query, status=args.status, limit=args.k)
+        for v in res["videos"]:
+            print(f"{v['similarity']:.3f}  {v.get('verdict', '-'):7}  {v['title'][:80]}  ({v['channel']})")
+        if res.get("note"):
+            print(res["note"])
+        return
     elif args.cmd == "ai":
         from . import llm
         if args.state != "status":

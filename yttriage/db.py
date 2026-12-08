@@ -104,6 +104,27 @@ CREATE TABLE IF NOT EXISTS runs (
     detail TEXT DEFAULT '',
     error TEXT
 );
+CREATE TABLE IF NOT EXISTS embeddings (    -- one vector per video for semantic search (see embed.py)
+    video_id TEXT PRIMARY KEY,
+    model TEXT NOT NULL,                  -- re-embedded when the configured model changes
+    dim INTEGER NOT NULL,
+    text_hash TEXT NOT NULL,              -- hash of the embedded text; re-embedded when it changes
+    vec BLOB NOT NULL,                    -- float32, L2-normalised
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chunks (        -- transcript passages with their own vectors (see embed.py, step 2)
+    id INTEGER PRIMARY KEY,
+    video_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,                 -- order within the video
+    start_s REAL NOT NULL,
+    end_s REAL NOT NULL,
+    text TEXT NOT NULL,                   -- the passage as spoken (the embedded text also has the title in front)
+    model TEXT NOT NULL,
+    source_at TEXT NOT NULL,              -- transcripts.fetched_at it was cut from; re-chunked when that changes
+    vec BLOB NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chunks_video ON chunks (video_id);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

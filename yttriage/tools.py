@@ -1,7 +1,8 @@
 """The complete list of things an LLM may do in this app (shared by the MCP server and the built-in chat).
 
 Boundary: every function here reads or writes the LOCAL database only, except get_transcript, which asks the core
-to fetch public captions for one video. No function exposes cookies, tokens or API keys, opens a browser, or changes
+to fetch public captions for one video, and semantic_search / search_transcripts, which embed the query text (locally by default, or via
+the configured embeddings endpoint). No function exposes cookies, tokens or API keys, opens a browser, or changes
 anything on YouTube. Changing what an LLM can do means changing this file and nothing else."""
 import json
 from typing import Any
@@ -27,9 +28,8 @@ def _row(r) -> dict[str, Any]:
     return d
 
 
-def search_videos(conn, query: str = "", verdict: str = "", source: str = "", status: str = "open",
-                  channel: str = "", untriaged_only: bool = False, min_score: int | None = None,
-                  has_summary: bool | None = None, limit: int = 50) -> dict:
+def _filters(verdict="", source="", status="open", channel="", untriaged_only=False, min_score=None,
+             has_summary=None) -> tuple[list[str], list]:
     where, args = [], []
     if status == "open":  # default: what's still in the inbox (new + saved)
         where.append("v.status IN ('new','saved')")
@@ -52,6 +52,13 @@ def search_videos(conn, query: str = "", verdict: str = "", source: str = "", st
         args.append(source)
     if has_summary is not None:
         where.append(("" if has_summary else "NOT ") + "EXISTS (SELECT 1 FROM summaries m WHERE m.video_id=v.id)")
+    return where, args
+
+
+def search_videos(conn, query: str = "", verdict: str = "", source: str = "", status: str = "open",
+                  channel: str = "", untriaged_only: bool = False, min_score: int | None = None,
+                  has_summary: bool | None = None, limit: int = 50) -> dict:
+    where, args = _filters(verdict, source, status, channel, untriaged_only, min_score, has_summary)
     for word in query.split():
         where.append("(v.title LIKE ? OR v.description LIKE ? OR v.channel_title LIKE ? OR v.topics LIKE ?)")
         args += [f"%{word}%"] * 4
@@ -60,6 +67,50 @@ def search_videos(conn, query: str = "", verdict: str = "", source: str = "", st
     rows = conn.execute(sql + " ORDER BY v.score IS NULL, v.score DESC, v.published_at DESC LIMIT ?",
                         [*args, max(1, min(limit, 500))]).fetchall()
     return {"total": total, "videos": [_row(r) for r in rows]}
+
+
+def semantic_search(conn, cfg: dict, query: str, verdict: str = "", source: str = "", status: str = "open",
+                    channel: str = "", min_score: int | None = None, limit: int = 20) -> dict:
+    """Videos by meaning, not exact words, best match first. Same filters as search_videos."""
+    from . import embed
+    where, args = _filters(verdict, source, status, channel, False, min_score, None)
+    allowed = None
+    if where:
+        allowed = {r[0] for r in conn.execute("SELECT v.id FROM videos v WHERE " + " AND ".join(where), args)}
+    hits = embed.search(conn, cfg, query, allowed, max(1, min(limit, 100)))
+    if not hits:
+        n = conn.execute("SELECT count(*) FROM embeddings").fetchone()[0]
+        return {"videos": [], "note": "no matches" if n else "no videos embedded yet; run `yttriage embed`"}
+    rows = {r["id"]: r for r in conn.execute(
+        f"SELECT * FROM videos WHERE id IN ({','.join('?' * len(hits))})", [h[0] for h in hits])}
+    return {"videos": [{**_row(rows[vid]), "similarity": round(sim, 3)} for vid, sim in hits if vid in rows]}
+
+
+def search_transcripts(conn, cfg: dict, query: str, video_id: str = "", verdict: str = "", source: str = "",
+                       status: str = "all", limit: int = 8) -> dict:
+    """Transcript passages by meaning, each with a timestamped link. Only covers videos whose transcript is stored."""
+    from . import embed
+    from .youtube.transcript import fmt_ts
+    where, args = _filters(verdict, source, status)
+    if video_id:
+        where.append("v.id = ?")
+        args.append(video_id)
+    allowed = ({r[0] for r in conn.execute("SELECT v.id FROM videos v WHERE " + " AND ".join(where), args)}
+               if where else None)
+    hits = embed.search_chunks(conn, cfg, query, allowed, max(1, min(limit, 30)),
+                               per_video=10 if video_id else 2)
+    n_videos = conn.execute("SELECT count(DISTINCT video_id) FROM chunks").fetchone()[0]
+    if not hits:
+        return {"passages": [], "videos_with_transcripts": n_videos,
+                "note": "no matches" if n_videos else "no transcripts indexed yet"}
+    rows = {r["id"]: r for r in conn.execute(
+        f"""SELECT c.id, c.video_id, c.start_s, c.text, v.title, v.channel_title FROM chunks c
+            JOIN videos v ON v.id=c.video_id WHERE c.id IN ({','.join('?' * len(hits))})""", [h["chunk_id"] for h in hits])}
+    return {"videos_with_transcripts": n_videos, "passages": [
+        {"video_id": r["video_id"], "title": r["title"], "channel": r["channel_title"], "at": fmt_ts(r["start_s"]),
+         "url": f"https://youtu.be/{r['video_id']}?t={int(r['start_s'])}", "similarity": round(h["similarity"], 3),
+         "text": r["text"]}
+        for h in hits if (r := rows.get(h["chunk_id"]))]}
 
 
 def get_video(conn, video_id: str) -> dict:
@@ -141,6 +192,24 @@ CHAT_TOOLS = [
          "source": {"type": "string"}, "status": {"type": "string"}, "channel": {"type": "string"},
          "untriaged_only": {"type": "boolean"}, "min_score": {"type": "integer"},
          "has_summary": {"type": "boolean"}, "limit": {"type": "integer"}}, "additionalProperties": False}},
+    {"name": "semantic_search", "description": "Find videos by meaning (embeddings), e.g. 'beginner woodworking' "
+     "also finds 'my first workbench'. Use for topic questions; use search_videos for exact names or filters only. "
+     "Results carry a similarity: only relative (compare within one result list), no fixed relevance cutoff; "
+     "judge relevance from titles and drop off-topic ones. Same filters as search_videos.",
+     "input_schema": {"type": "object", "properties": {
+         "query": {"type": "string"}, "verdict": {"type": "string", "enum": ["", *db.VERDICTS]},
+         "source": {"type": "string"}, "status": {"type": "string"}, "channel": {"type": "string"},
+         "min_score": {"type": "integer"}, "limit": {"type": "integer"}},
+         "required": ["query"], "additionalProperties": False}},
+    {"name": "search_transcripts", "description": "Find what was actually said in videos: transcript passages by "
+     "meaning, each with a timestamped link. Only covers videos whose transcript is stored (see "
+     "videos_with_transcripts). Use video_id to search inside one video. Cite passages with their timestamp link. "
+     "Similarity is only relative.",
+     "input_schema": {"type": "object", "properties": {
+         "query": {"type": "string"}, "video_id": {"type": "string"},
+         "verdict": {"type": "string", "enum": ["", *db.VERDICTS]}, "source": {"type": "string"},
+         "status": {"type": "string"}, "limit": {"type": "integer"}},
+         "required": ["query"], "additionalProperties": False}},
     {"name": "get_video", "description": "Details for one video: description, links, chapters, top comments, "
      "stored summary.", "input_schema": {"type": "object", "properties": {"video_id": {"type": "string"}},
                                          "required": ["video_id"], "additionalProperties": False}},
@@ -161,6 +230,10 @@ def call_chat_tool(conn, cfg: dict, name: str, args: dict) -> dict:
     match name:
         case "search_videos":
             return search_videos(conn, **args)
+        case "semantic_search":
+            return semantic_search(conn, cfg, **args)
+        case "search_transcripts":
+            return search_transcripts(conn, cfg, **args)
         case "get_video":
             return get_video(conn, args["video_id"])
         case "get_transcript":

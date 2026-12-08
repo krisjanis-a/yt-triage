@@ -94,6 +94,24 @@ built-in chat and every MCP tool. Turning it off never asks; turning it back on 
 and build plans (`save_output`) through your subscription instead of API calls. Prompts `triage_untriaged` and
 `learning_plan` are included.
 
+## Semantic search
+Finds videos by meaning, not exact words: "deploying containers" also finds "Docker Visualized". One embedding per
+video (title, channel, topics, triage reason, summary, start of the description), stored in the `embeddings` table and
+searched by cosine similarity in memory. Used by the chat and MCP tool `semantic_search` and by `yttriage search`.
+- Default: local model via fastembed (`BAAI/bge-small-en-v1.5`, ~70 MB, downloaded once into `data/models`); text
+  never leaves the machine. Or any OpenAI-compatible embeddings endpoint (`[embed]` in `config.toml`).
+- New and changed videos are embedded after each poll and import. A first full run (`yttriage embed`) takes a few
+  minutes on CPU for a few thousand videos. Changing the model re-embeds everything.
+- Similarity scores are relative: compare them within one result list, not against a fixed threshold.
+- Counts as AI for the kill switch.
+
+**Transcript search** (`search_transcripts`, `yttriage search -t "query" [--video=ID]`) finds what was *said*, with a
+timestamped link to the moment. Stored transcripts are cut into ~200-word overlapping chunks, each embedded with the
+video title in front. Only videos whose transcript is stored are covered: transcripts are still fetched on demand
+(summaries, chat), or explicitly with `yttriage fetch-transcripts [--verdict watch] [--limit 20] [--delay 5]`.
+YouTube blocks the IP after a few dozen quick transcript requests (the block lifts after a while); the command stops
+on its own when that happens, so run it in small batches.
+
 ## Mini-apps
 Apps live in `yttriage/apps/` and show as tiles under **Apps**; each opens its own page with its options and past
 results. Each one reads the local library (and may call the LLM) and saves a Markdown output.
@@ -112,6 +130,8 @@ and `llm.get(cfg)` for the model. Apps don't import `core`: going through the co
 - `yttriage import-wl` · `yttriage import-playlist <url>` · `yttriage import-subs subscriptions.csv`
 - `yttriage add-channel @handle [--priority always|normal|mute]`
 - `yttriage summarize <video_id>` (prints Markdown)
+- `yttriage embed [--limit N]` · `yttriage search "query" [-k 15] [--status all] [-t [--video=ID]]`
+- `yttriage fetch-transcripts [--verdict watch] [--source WL] [--limit 20] [--delay 5]`
 - `yttriage mcp`
 
 ## Running it permanently
