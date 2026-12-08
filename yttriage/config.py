@@ -76,5 +76,14 @@ def youtube_api_key() -> str:
 
 
 def cookies_path(cfg: dict) -> Path | None:
+    """The cookies file, or None. It holds a full Google sign-in, so it is made owner-only (0600) on every use:
+    a fresh browser export usually arrives readable by everyone."""
     p = resolve(cfg["youtube"]["cookies_file"])
-    return p if p.exists() else None
+    if not p.exists():
+        return None
+    try:
+        if p.stat().st_mode & 0o077:
+            p.chmod(0o600)
+    except OSError:  # e.g. a read-only bind mount in Docker: still usable
+        pass
+    return p

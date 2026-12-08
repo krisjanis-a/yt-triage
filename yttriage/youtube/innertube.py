@@ -54,20 +54,33 @@ def _text(t) -> str:
     return ""
 
 
+PRIVACY = ("Private", "Public", "Unlisted")  # first metadata line of your own playlists (requests use hl=en)
+
+
 def parse_playlists(data) -> dict[str, str]:
-    """{title: id} from a playlist-list browse response. Handles the newer lockupViewModel cards and the older
-    gridPlaylistRenderer / playlistRenderer ones."""
+    """{title: id} of the account's OWN playlists from a playlist-list browse response. Saved playlists of other
+    channels show the owner's name instead of a privacy label and can't be added to; special lists (Watch Later,
+    Liked, Saved Shorts, legacy Favorites) don't have PL ids. Older gridPlaylistRenderer / playlistRenderer cards
+    carry no privacy label, so they are kept when their id is a PL id."""
     out: dict[str, str] = {}
+
+    def own_lockup(lv) -> bool:
+        md = lv.get("metadata", {}).get("lockupMetadataViewModel", {})
+        rows = md.get("metadata", {}).get("contentMetadataViewModel", {}).get("metadataRows", [])
+        first = [_text(p.get("text")) for p in (rows[0].get("metadataParts", []) if rows else [])]
+        return bool(first) and first[0] in PRIVACY
 
     def walk(o):
         if isinstance(o, dict):
-            if (lv := o.get("lockupViewModel")) and lv.get("contentId"):
+            if (lv := o.get("lockupViewModel")) and str(lv.get("contentId", "")).startswith("PL") and own_lockup(lv):
                 title = _text(lv.get("metadata", {}).get("lockupMetadataViewModel", {}).get("title"))
-                out.setdefault(title, lv["contentId"]) if title else None
+                if title:
+                    out.setdefault(title, lv["contentId"])
             for key in ("gridPlaylistRenderer", "playlistRenderer"):
-                if (pr := o.get(key)) and pr.get("playlistId"):
+                if (pr := o.get(key)) and str(pr.get("playlistId", "")).startswith("PL"):
                     title = _text(pr.get("title"))
-                    out.setdefault(title, pr["playlistId"]) if title else None
+                    if title:
+                        out.setdefault(title, pr["playlistId"])
             for v in o.values():
                 walk(v)
         elif isinstance(o, list):
@@ -75,7 +88,7 @@ def parse_playlists(data) -> dict[str, str]:
                 walk(v)
 
     walk(data)
-    return {t: p for t, p in out.items() if p not in ("WL", "LL")}
+    return out
 
 
 class Client:
@@ -161,7 +174,15 @@ class Client:
 
     def my_playlists(self) -> dict[str, str]:
         """{title: playlist id} of the account's own playlists (Watch Later and Liked excluded)."""
-        return parse_playlists(self.call("browse", {"browseId": "FEplaylist_aggregation"}))
+        data = self.call("browse", {"browseId": "FEplaylist_aggregation"})
+        out = parse_playlists(data)
+        for _ in range(20):  # follow "load more" pages, if the account has that many playlists
+            tok = re.findall(r'"continuationCommand":\{"token":"([^"]+)"', json.dumps(data))
+            if not tok:
+                break
+            data = self.call("browse", {"continuation": tok[-1]})
+            out = {**parse_playlists(data), **out}
+        return out
 
     # ── writes ──
 
