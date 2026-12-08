@@ -84,6 +84,9 @@ def _summary(r) -> tuple[str, str | None]:
         if r.get("removal_skipped"):
             warns.append(f"{r['removal_skipped']} channels look unsubscribed; not removed automatically "
                          "(unusually many). Check the Channels page.")
+    if "marked_watched" in r:
+        parts.append(f"History: {_plural(r['history'], 'entry')}, {r['new']} new, "
+                     f"{r['marked_watched']} tracked videos marked watched")
     if "output" in r:
         parts.append(f"Saved “{r.get('output_title', 'document')}” to Outputs")
     if "items" in r:
@@ -163,6 +166,11 @@ def import_job(c, cfg, progress, url: str) -> dict:
         log.warning("channel avatars: %s", e)
     _embed(c, cfg, progress)
     return out
+
+
+def history_job(c, cfg, progress, limit=1000) -> dict:
+    progress("reading watch history")
+    return core.sync_watch_history(c, cfg, limit)
 
 
 def summarize_job(c, cfg, progress, vid: str) -> dict:

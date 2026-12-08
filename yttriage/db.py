@@ -125,6 +125,17 @@ CREATE TABLE IF NOT EXISTS chunks (        -- transcript passages with their own
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chunks_video ON chunks (video_id);
+CREATE TABLE IF NOT EXISTS watch_history (  -- your YouTube watch history (Takeout import, yt-dlp sync)
+    video_id TEXT NOT NULL,
+    watched_at TEXT NOT NULL DEFAULT '',  -- exact time from Takeout (UTC ISO); '' = yt-dlp entry (no timestamp)
+    title TEXT NOT NULL DEFAULT '',
+    channel_id TEXT NOT NULL DEFAULT '',
+    channel_title TEXT NOT NULL DEFAULT '',
+    origin TEXT NOT NULL,                 -- takeout | ytdlp
+    imported_at TEXT NOT NULL,            -- for yt-dlp entries: when the sync first saw it (approximate watch time)
+    PRIMARY KEY (video_id, watched_at)
+);
+CREATE INDEX IF NOT EXISTS history_time ON watch_history (watched_at);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

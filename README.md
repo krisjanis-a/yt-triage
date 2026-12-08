@@ -11,6 +11,7 @@ timestamps, useful links from the description and what the top comments add. Web
 | Exact length, stats, top comments | YouTube Data API v3 | `YOUTUBE_API_KEY` (free, 10,000 units/day) |
 | Metadata without an API key | yt-dlp (a few seconds per video) | nothing |
 | Watch Later, private playlists | yt-dlp with your browser cookies | `data/cookies.txt` |
+| Watch history | Google Takeout `watch-history.json` (full, with times) and/or yt-dlp `:ythistory` (recent, no times) | nothing / `data/cookies.txt` |
 | Transcripts (for summaries only) | youtube-transcript-api | home IP (cloud IPs get blocked) |
 | Triage, summaries, plans, chat | Claude API, or any OpenAI-compatible endpoint (Ollama...) | `ANTHROPIC_API_KEY` / `ant auth login`, or `OPENAI_API_KEY` |
 
@@ -53,7 +54,16 @@ channels removed; channels you added by hand are kept). Without it, import `subs
 
 The sign-in is read-only (`youtube.readonly`), stored in `data/google_oauth.json` (owner-only permissions), used only
 by the core for the subscription list, and never given to the LLM. Disconnect revokes it at Google. It cannot read
-Watch Later: the API has returned it empty since 2016, so that still uses cookies.
+Watch Later and watch history: the API has returned them empty since 2016, so they use cookies (or Takeout).
+
+### Watch history
+Stored in its own table and **not** added to the triage queue (no LLM cost). Videos already in yt-triage get their
+"watched" mark filled in from it. Two sources, use either or both (Playlists page, or the CLI):
+- **Takeout** (full history, exact times): takeout.google.com → deselect all → YouTube and YouTube Music →
+  "Multiple formats" → History: **JSON** → "All YouTube data included" → only *history*. Import the `.zip` or
+  `watch-history.json`. Ads and YouTube Music plays are skipped. Re-importing is safe (duplicates are ignored).
+- **Sync** (recent ~1,000 entries, no times; new entries get the sync time): reads `:ythistory` with the cookies
+  file. Needs the `LOGIN_INFO` cookie in the export (Watch Later works without it, history does not).
 
 ### Cookies (Watch Later and private playlists)
 YouTube offers no API for Watch Later, so yt-dlp reads it with your login cookies. Chrome/Edge encrypt their cookie
@@ -62,7 +72,7 @@ store in a way that tools running in WSL can't read, so export a file instead:
 2. Open a **private/incognito window**, log in to YouTube, open youtube.com/playlist?list=WL, export cookies for
    youtube.com to `data/cookies.txt`, then **close the private window without logging out**. Exported cookies from
    a normal window get rotated by YouTube quickly; the private-window export lasts much longer.
-3. If an import later comes back empty, re-export.
+3. If an import later comes back empty, or history sync says you're not logged in, re-export.
 
 The cookie file is equivalent to your logged-in session. It stays in `data/` (git-ignored), is only read by the core,
 and is never given to an LLM.
@@ -142,6 +152,7 @@ and `llm.get(cfg)` for the model. Apps don't import `core`: going through the co
 - `yttriage run [--no-scheduler]`: web UI plus background polling
 - `yttriage poll` · `yttriage triage [--limit N]`
 - `yttriage import-wl` · `yttriage import-playlist <url>` · `yttriage import-subs subscriptions.csv`
+- `yttriage import-history watch-history.json|takeout.zip` · `yttriage sync-history [--limit 1000]`
 - `yttriage add-channel @handle [--priority always|normal|mute]`
 - `yttriage summarize <video_id>` (prints Markdown)
 - `yttriage embed [--limit N]` · `yttriage search "query" [-k 15] [--status all] [-m hybrid|vector|keyword] [-t [--video=ID]]`

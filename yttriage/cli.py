@@ -34,6 +34,10 @@ def main():
     ip.add_argument("url")
     s = sub.add_parser("import-subs", help="import Google Takeout subscriptions.csv or OPML")
     s.add_argument("file")
+    h = sub.add_parser("import-history", help="import Google Takeout watch-history.json (or the Takeout .zip)")
+    h.add_argument("file")
+    hs = sub.add_parser("sync-history", help="read recent watch history via yt-dlp (needs cookies file)")
+    hs.add_argument("--limit", type=int, default=1000, help="newest N entries (0 = all yt-dlp can reach)")
     sub.add_parser("sync-subs", help="sync subscriptions from the connected YouTube account")
     a = sub.add_parser("add-channel", help="follow a channel (@handle, URL or UC id)")
     a.add_argument("url")
@@ -87,6 +91,11 @@ def main():
     elif args.cmd == "import-subs":
         with open(args.file, "rb") as f:
             out = {"added": core.import_subscriptions(conn, f.read())}
+    elif args.cmd == "import-history":
+        with open(args.file, "rb") as f:
+            out = core.import_watch_history(conn, f.read())
+    elif args.cmd == "sync-history":
+        out = core.sync_watch_history(conn, cfg, args.limit or None)
     elif args.cmd == "sync-subs":
         out = core.sync_subscriptions(conn, cfg)
     elif args.cmd == "add-channel":

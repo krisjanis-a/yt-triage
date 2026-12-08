@@ -188,6 +188,128 @@ def import_playlist(conn, cfg: dict, url: str) -> dict:
     return {"playlist": pid, "title": title, "items": len(seen), "new": new, "removed": len(stale)}
 
 
+# ── watch history (Takeout import + yt-dlp sync; the Data API has no access to history) ──
+# History lives in its own table and never adds rows to `videos`, so thousands of old videos don't land in the triage
+# queue. Videos already tracked here get videos.watched_at filled in (only when it is still empty).
+
+_VID_RE = re.compile(r"[?&]v=([\w-]{11})")
+_CH_RE = re.compile(r"/channel/(UC[\w-]{22})")
+
+
+def _parse_takeout(data: bytes) -> list[dict]:
+    """watch-history.json from Google Takeout, or the Takeout .zip that contains it."""
+    if data[:2] == b"PK":
+        import zipfile
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = [n for n in z.namelist() if n.lower().endswith("watch-history.json")]
+            if not names:
+                if any(n.lower().endswith("watch-history.html") for n in z.namelist()):
+                    raise ValueError("This Takeout has history as HTML. Export again with History format = JSON.")
+                raise ValueError("No watch-history.json in this zip")
+            data = z.read(names[0])
+    text = data.decode("utf-8-sig", errors="replace").lstrip()
+    if text.startswith("<"):
+        raise ValueError("This is the HTML history. In Takeout choose 'Multiple formats' → History: JSON.")
+    try:
+        items = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"Not a valid watch-history.json: {e}") from None
+    if not isinstance(items, list):
+        raise ValueError("Not a watch-history.json (expected a JSON list)")
+    out = []
+    for it in items:
+        if not isinstance(it, dict) or it.get("header") == "YouTube Music":
+            continue
+        if any("Google Ads" in (d.get("name") or "") for d in it.get("details") or []):  # ads you were shown
+            continue
+        m = _VID_RE.search(it.get("titleUrl") or "")
+        if not m or not it.get("time"):  # removed/private videos have no URL
+            continue
+        sub = (it.get("subtitles") or [{}])[0]
+        ch = _CH_RE.search(sub.get("url") or "")
+        title = it.get("title") or ""
+        if title.startswith("Watched "):  # English accounts; other UI languages keep their own prefix
+            title = title[len("Watched "):]
+        try:
+            when = datetime.fromisoformat(it["time"].replace("Z", "+00:00")).astimezone(timezone.utc)
+        except ValueError:
+            continue
+        out.append({"video_id": m.group(1), "watched_at": when.isoformat(timespec="seconds"), "title": title,
+                    "channel_id": ch.group(1) if ch else "", "channel_title": sub.get("name") or ""})
+    return out
+
+
+def _mark_watched(conn) -> int:
+    """Fill videos.watched_at from history for tracked videos not marked yet (latest watch; yt-dlp: first seen)."""
+    return conn.execute("""UPDATE videos SET watched_at = (
+                               SELECT max(CASE WHEN h.watched_at <> '' THEN h.watched_at ELSE h.imported_at END)
+                               FROM watch_history h WHERE h.video_id = videos.id)
+                           WHERE watched_at IS NULL AND id IN (SELECT video_id FROM watch_history)""").rowcount
+
+
+def import_watch_history(conn, data: bytes) -> dict:
+    rows = _parse_takeout(data)
+    if not rows:
+        raise ValueError("No YouTube watches found in this file")
+    added = 0
+    for r in rows:
+        added += conn.execute("""INSERT OR IGNORE INTO watch_history(video_id, watched_at, title, channel_id,
+                                 channel_title, origin, imported_at) VALUES(?,?,?,?,?,'takeout',?)""",
+                              (r["video_id"], r["watched_at"], r["title"], r["channel_id"], r["channel_title"],
+                               db.now())).rowcount
+    # a Takeout entry with a real time supersedes a timestamp-less yt-dlp entry for the same video
+    conn.execute("""DELETE FROM watch_history WHERE origin='ytdlp' AND watched_at='' AND video_id IN
+                    (SELECT video_id FROM watch_history WHERE origin='takeout')""")
+    marked = _mark_watched(conn)
+    conn.commit()
+    return {"history": len(rows), "new": added, "marked_watched": marked}
+
+
+def sync_watch_history(conn, cfg: dict, limit: int | None = 1000) -> dict:
+    """Recent history via yt-dlp (`:ythistory`, needs cookies). No timestamps: new entries get the sync time."""
+    cookies = cookies_path(cfg)
+    if not cookies:
+        raise RuntimeError(f"History sync needs a cookies file at {cfg['youtube']['cookies_file']} (see README)")
+    if "\tLOGIN_INFO\t" not in cookies.read_text(errors="replace"):  # yt-dlp's login check for the history feed
+        raise RuntimeError("The cookies file has no LOGIN_INFO cookie, which history needs (Watch Later works without "
+                           "it). Re-export cookies from a logged-in private window (README → Cookies), or import Takeout.")
+    entries = ytdlp.playlist(ytdlp.HISTORY_URL, cookies, limit=limit)["entries"]
+    if not entries:
+        raise RuntimeError("History came back empty: cookies expired/not logged in, or history is paused")
+    added = 0
+    for e in entries:
+        if conn.execute("SELECT 1 FROM watch_history WHERE video_id=?", (e["id"],)).fetchone():
+            continue  # already known (yt-dlp gives no time, so a re-watch can't be told apart)
+        added += conn.execute("""INSERT OR IGNORE INTO watch_history(video_id, watched_at, title, channel_id,
+                                 channel_title, origin, imported_at) VALUES(?, '', ?, ?, ?, 'ytdlp', ?)""",
+                              (e["id"], e["title"], e["channel_id"], e["channel_title"], db.now())).rowcount
+    filled = _fill_history_channels(conn)
+    marked = _mark_watched(conn)
+    conn.commit()
+    return {"history": len(entries), "new": added, "marked_watched": marked, "channels_filled": filled}
+
+
+def _fill_history_channels(conn) -> int:
+    """yt-dlp history entries carry no channel; look it up with the API key (1 quota unit per 50 videos).
+    Without a key they stay empty until a Takeout import covers them."""
+    key = youtube_api_key()
+    ids = [r[0] for r in conn.execute("SELECT DISTINCT video_id FROM watch_history WHERE channel_id=''")]
+    if not key or not ids:
+        return 0
+    with http() as c:
+        meta = dataapi.videos(c, key, ids)
+    conn.executemany("UPDATE watch_history SET channel_id=?, channel_title=? WHERE video_id=? AND channel_id=''",
+                     [(m["channel_id"], m["channel_title"], m["id"]) for m in meta if m["channel_id"]])
+    return len(meta)
+
+
+def history_stats(conn) -> dict:
+    r = conn.execute("""SELECT count(*) AS entries, count(DISTINCT video_id) AS videos,
+                        min(NULLIF(watched_at, '')) AS first, max(NULLIF(watched_at, '')) AS last,
+                        sum(origin='ytdlp') AS synced FROM watch_history""").fetchone()
+    return dict(r)
+
+
 # ── enrichment: exact metadata + top comments ──
 
 def enrich(conn, cfg: dict, video_ids: list[str], comments: bool = True) -> dict:

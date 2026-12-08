@@ -241,6 +241,54 @@ def playlists_page(request: Request):
         cookies_file=cfg["youtube"]["cookies_file"]))
 
 
+HISTORY_PAGE = 100
+
+
+@app.get("/history", response_class=HTMLResponse)
+def history_page(request: Request, q: str = "", channel: str = "", page: int = 1):
+    """Watch history, newest first. Each row is one video (latest watch); re-watches are counted.
+    Synced entries share their sync time; insertion order (rowid) keeps the feed's newest-first order among them."""
+    c = _conn()
+    where, args = ["1=1"], []
+    if q:
+        where.append("(h.title LIKE ? OR h.channel_title LIKE ?)")
+        args += [f"%{q}%"] * 2
+    if channel:
+        where.append("h.channel_id=?")
+        args.append(channel)
+    w = " AND ".join(where)
+    total = c.execute(f"SELECT count(DISTINCT h.video_id) FROM watch_history h WHERE {w}", args).fetchone()[0]
+    page = max(1, page)
+    rows = c.execute(f"""
+        SELECT h.video_id, max(h.title) AS title, max(h.channel_id) AS channel_id, max(h.channel_title) AS channel_title,
+               max(CASE WHEN h.watched_at<>'' THEN h.watched_at ELSE h.imported_at END) AS at,
+               max(h.watched_at<>'') AS exact, count(*) AS times,
+               v.id AS tracked, v.verdict, v.score, v.duration_s
+        FROM watch_history h LEFT JOIN videos v ON v.id=h.video_id
+        WHERE {w} GROUP BY h.video_id ORDER BY at DESC, min(h.rowid) LIMIT ? OFFSET ?""",
+        [*args, HISTORY_PAGE, (page - 1) * HISTORY_PAGE]).fetchall()
+    top = c.execute("""SELECT channel_id, max(channel_title) AS title, count(DISTINCT video_id) AS n FROM watch_history
+                       WHERE channel_id<>'' GROUP BY channel_id ORDER BY n DESC LIMIT 12""").fetchall()
+    ch_title = c.execute("SELECT max(channel_title) FROM watch_history WHERE channel_id=?",
+                         (channel,)).fetchone()[0] if channel else ""
+    stats = core.history_stats(c)
+    c.close()
+    days: list[tuple[str, list]] = []  # group rows by local calendar day
+    for r in rows:
+        try:
+            day = datetime.fromisoformat(r["at"]).astimezone().strftime("%A, %d %B %Y")
+        except (TypeError, ValueError):
+            day = "Unknown date"
+        if not days or days[-1][0] != day:
+            days.append((day, []))
+        days[-1][1].append(r)
+    cfg = load_config()
+    return templates.TemplateResponse(request, "history.html", _ctx(
+        request, "history", days=days, total=total, top=top, stats=stats, q=q, channel=channel, ch_title=ch_title,
+        pg=page, pages=max(1, -(-total // HISTORY_PAGE)), has_cookies=cookies_path(cfg) is not None,
+        cookies_file=cfg["youtube"]["cookies_file"]))
+
+
 @app.get("/apps", response_class=HTMLResponse)
 def apps_page(request: Request):
     c = _conn()
@@ -441,6 +489,42 @@ def import_playlist(body: dict = Body(...)):
     key = "import:WL" if wl else f"import:{url}"
     return {"started": runner.start(key, "Import Watch Later" if wl else "Import playlist", runner.import_job,
                                     "WL" if wl else url)}
+
+
+@app.post("/api/history/import")
+async def import_history(file: UploadFile = File(...)):
+    data = await file.read()
+    c = _conn()
+    try:
+        return core.import_watch_history(c, data)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    finally:
+        c.close()
+
+
+@app.post("/api/history/{vid}/track")
+def history_track(vid: str):
+    """Add a history video to yt-triage (untriaged, marked watched) so it can be triaged/summarized like any other."""
+    c = _conn()
+    try:
+        h = c.execute("""SELECT max(title) AS title, max(channel_id) AS channel_id, max(channel_title) AS channel_title,
+                         max(CASE WHEN watched_at<>'' THEN watched_at ELSE imported_at END) AS at
+                         FROM watch_history WHERE video_id=?""", (vid,)).fetchone()
+        if h["at"] is None:
+            raise HTTPException(404, "Not in your watch history")
+        db.upsert_video(c, vid, title=h["title"], channel_id=h["channel_id"], channel_title=h["channel_title"],
+                        meta_source="history")
+        c.execute("UPDATE videos SET watched_at=coalesce(watched_at, ?) WHERE id=?", (h["at"], vid))
+        c.commit()
+    finally:
+        c.close()
+    return {"ok": True}
+
+
+@app.post("/api/history/sync")
+def history_sync():
+    return {"started": runner.start("history", "Sync watch history", runner.history_job)}
 
 
 @app.post("/api/jobs/dismiss")
