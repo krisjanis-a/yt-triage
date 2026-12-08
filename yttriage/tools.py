@@ -69,27 +69,39 @@ def search_videos(conn, query: str = "", verdict: str = "", source: str = "", st
     return {"total": total, "videos": [_row(r) for r in rows]}
 
 
+def _hit(h: dict) -> dict:
+    """match: found by meaning (vector), exact words (keyword) or both; similarity only when the vector side found it."""
+    return {"match": h["match"], **({"similarity": round(h["similarity"], 3)} if "similarity" in h else {})}
+
+
 def semantic_search(conn, cfg: dict, query: str, verdict: str = "", source: str = "", status: str = "open",
-                    channel: str = "", min_score: int | None = None, limit: int = 20) -> dict:
-    """Videos by meaning, not exact words, best match first. Same filters as search_videos."""
-    from . import embed
+                    channel: str = "", min_score: int | None = None, limit: int = 20, mode: str = "hybrid") -> dict:
+    """Videos by meaning and exact words (hybrid), best match first. Same filters as search_videos."""
+    from . import hybrid
+    if mode not in hybrid.MODES:
+        return {"error": f"mode must be one of {', '.join(hybrid.MODES)}"}
     where, args = _filters(verdict, source, status, channel, False, min_score, None)
     allowed = None
     if where:
         allowed = {r[0] for r in conn.execute("SELECT v.id FROM videos v WHERE " + " AND ".join(where), args)}
-    hits = embed.search(conn, cfg, query, allowed, max(1, min(limit, 100)))
+    hits, note = hybrid.search(conn, cfg, query, allowed, max(1, min(limit, 100)), mode)
     if not hits:
         n = conn.execute("SELECT count(*) FROM embeddings").fetchone()[0]
-        return {"videos": [], "note": "no matches" if n else "no videos embedded yet; run `yttriage embed`"}
+        return {"videos": [], "note": note or ("no matches" if n or mode == "keyword"
+                                               else "no videos embedded yet; run `yttriage embed`")}
     rows = {r["id"]: r for r in conn.execute(
-        f"SELECT * FROM videos WHERE id IN ({','.join('?' * len(hits))})", [h[0] for h in hits])}
-    return {"videos": [{**_row(rows[vid]), "similarity": round(sim, 3)} for vid, sim in hits if vid in rows]}
+        f"SELECT * FROM videos WHERE id IN ({','.join('?' * len(hits))})", [h["video_id"] for h in hits])}
+    out = {"videos": [{**_row(rows[h["video_id"]]), **_hit(h)} for h in hits if h["video_id"] in rows]}
+    return {**out, "note": note} if note else out
 
 
 def search_transcripts(conn, cfg: dict, query: str, video_id: str = "", verdict: str = "", source: str = "",
-                       status: str = "all", limit: int = 8) -> dict:
-    """Transcript passages by meaning, each with a timestamped link. Only covers videos whose transcript is stored."""
-    from . import embed
+                       status: str = "all", limit: int = 8, mode: str = "hybrid") -> dict:
+    """Transcript passages by meaning and exact words, each with a timestamped link. Only covers videos whose
+    transcript is stored."""
+    from . import hybrid
+    if mode not in hybrid.MODES:
+        return {"error": f"mode must be one of {', '.join(hybrid.MODES)}"}
     from .youtube.transcript import fmt_ts
     where, args = _filters(verdict, source, status)
     if video_id:
@@ -97,20 +109,20 @@ def search_transcripts(conn, cfg: dict, query: str, video_id: str = "", verdict:
         args.append(video_id)
     allowed = ({r[0] for r in conn.execute("SELECT v.id FROM videos v WHERE " + " AND ".join(where), args)}
                if where else None)
-    hits = embed.search_chunks(conn, cfg, query, allowed, max(1, min(limit, 30)),
-                               per_video=10 if video_id else 2, video_id=video_id)
+    hits, note = hybrid.search_chunks(conn, cfg, query, allowed, max(1, min(limit, 30)),
+                                      per_video=10 if video_id else 2, video_id=video_id, mode=mode)
     n_videos = conn.execute("SELECT count(DISTINCT video_id) FROM chunks").fetchone()[0]
     if not hits:
         return {"passages": [], "videos_with_transcripts": n_videos,
-                "note": "no matches" if n_videos else "no transcripts indexed yet"}
+                "note": note or ("no matches" if n_videos else "no transcripts indexed yet")}
     rows = {r["id"]: r for r in conn.execute(
         f"""SELECT c.id, c.video_id, c.start_s, c.text, v.title, v.channel_title FROM chunks c
             JOIN videos v ON v.id=c.video_id WHERE c.id IN ({','.join('?' * len(hits))})""", [h["chunk_id"] for h in hits])}
-    return {"videos_with_transcripts": n_videos, "passages": [
+    out = {"videos_with_transcripts": n_videos, "passages": [
         {"video_id": r["video_id"], "title": r["title"], "channel": r["channel_title"], "at": fmt_ts(r["start_s"]),
-         "url": f"https://youtu.be/{r['video_id']}?t={int(r['start_s'])}", "similarity": round(h["similarity"], 3),
-         "text": r["text"]}
+         "url": f"https://youtu.be/{r['video_id']}?t={int(r['start_s'])}", **_hit(h), "text": r["text"]}
         for h in hits if (r := rows.get(h["chunk_id"]))]}
+    return {**out, "note": note} if note else out
 
 
 def get_video(conn, video_id: str) -> dict:
@@ -192,23 +204,24 @@ CHAT_TOOLS = [
          "source": {"type": "string"}, "status": {"type": "string"}, "channel": {"type": "string"},
          "untriaged_only": {"type": "boolean"}, "min_score": {"type": "integer"},
          "has_summary": {"type": "boolean"}, "limit": {"type": "integer"}}, "additionalProperties": False}},
-    {"name": "semantic_search", "description": "Find videos by meaning (embeddings), e.g. 'beginner woodworking' "
-     "also finds 'my first workbench'. Use for topic questions; use search_videos for exact names or filters only. "
-     "Results carry a similarity: only relative (compare within one result list), no fixed relevance cutoff; "
-     "judge relevance from titles and drop off-topic ones. Same filters as search_videos.",
+    {"name": "semantic_search", "description": "Find videos by meaning and exact words (hybrid: embeddings + keyword "
+     "index, fused by rank), e.g. 'beginner woodworking' also finds 'my first workbench', and 'RP2040' finds that exact "
+     "chip. Use for topic questions; search_videos for pure filtering. Each result says match: both | vector | "
+     "keyword; similarity (vector side only) is relative, no fixed cutoff: judge relevance from titles and drop "
+     "off-topic ones. Same filters as search_videos.",
      "input_schema": {"type": "object", "properties": {
          "query": {"type": "string"}, "verdict": {"type": "string", "enum": ["", *db.VERDICTS]},
          "source": {"type": "string"}, "status": {"type": "string"}, "channel": {"type": "string"},
-         "min_score": {"type": "integer"}, "limit": {"type": "integer"}},
+         "min_score": {"type": "integer"}, "limit": {"type": "integer"}, "mode": {"type": "string", "enum": ["hybrid", "vector", "keyword"], "description": "hybrid (default) = meaning + exact words; keyword for exact names/codes only"}},
          "required": ["query"], "additionalProperties": False}},
     {"name": "search_transcripts", "description": "Find what was actually said in videos: transcript passages by "
-     "meaning, each with a timestamped link. Only covers videos whose transcript is stored (see "
-     "videos_with_transcripts). Use video_id to search inside one video. Cite passages with their timestamp link. "
-     "Similarity is only relative.",
+     "meaning and exact words (hybrid), each with a timestamped link. Only covers videos whose transcript is stored "
+     "(see videos_with_transcripts). Use video_id to search inside one video. Cite passages with their timestamp "
+     "link. Similarity is only relative.",
      "input_schema": {"type": "object", "properties": {
          "query": {"type": "string"}, "video_id": {"type": "string"},
          "verdict": {"type": "string", "enum": ["", *db.VERDICTS]}, "source": {"type": "string"},
-         "status": {"type": "string"}, "limit": {"type": "integer"}},
+         "status": {"type": "string"}, "limit": {"type": "integer"}, "mode": {"type": "string", "enum": ["hybrid", "vector", "keyword"], "description": "hybrid (default) = meaning + exact words; keyword for exact names/codes only"}},
          "required": ["query"], "additionalProperties": False}},
     {"name": "get_video", "description": "Details for one video: description, links, chapters, top comments, "
      "stored summary.", "input_schema": {"type": "object", "properties": {"video_id": {"type": "string"}},

@@ -119,6 +119,13 @@ answers faster up to at least 300k vectors (22 ms vs 191 ms) but needs 1.2 s and
 With sqlite-vec, filters that keep under 25% of rows are scored directly (pre-filter); broader ones ask the index for
 more hits and drop the rest (post-filter).
 
+**Hybrid** (default for both searches; `mode`: `hybrid` | `vector` | `keyword`, CLI `-m`): embeddings blur exact
+tokens (part numbers, names, error codes) into "something similar", and always return *something*; a keyword index
+(SQLite FTS5, BM25, full description and summary) matches exact words but knows nothing about meaning. Both lists are
+fused by Reciprocal Rank Fusion (ranks only, `1/(60 + rank)` summed), and each result says whether it was found by
+`vector`, `keyword` or `both`. The keyword index needs no model, so with AI off the CLI search still runs keyword-only.
+It is rebuilt when videos, summaries or chunks change (about 0.2 s for 3,400 videos).
+
 ## Mini-apps
 Apps live in `yttriage/apps/` and show as tiles under **Apps**; each opens its own page with its options and past
 results. Each one reads the local library (and may call the LLM) and saves a Markdown output.
@@ -137,7 +144,7 @@ and `llm.get(cfg)` for the model. Apps don't import `core`: going through the co
 - `yttriage import-wl` · `yttriage import-playlist <url>` · `yttriage import-subs subscriptions.csv`
 - `yttriage add-channel @handle [--priority always|normal|mute]`
 - `yttriage summarize <video_id>` (prints Markdown)
-- `yttriage embed [--limit N]` · `yttriage search "query" [-k 15] [--status all] [-t [--video=ID]]`
+- `yttriage embed [--limit N]` · `yttriage search "query" [-k 15] [--status all] [-m hybrid|vector|keyword] [-t [--video=ID]]`
 - `yttriage fetch-transcripts [--verdict watch] [--source WL] [--limit 20] [--delay 5]`
 - `yttriage bench-vectors [--sizes 10000,100000,300000]` (temporary DB; changes nothing)
 - `yttriage mcp`

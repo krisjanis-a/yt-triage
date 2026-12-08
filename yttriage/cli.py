@@ -16,6 +16,11 @@ def _logging(stdout: bool = True):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
+def _sim(hit: dict) -> str:
+    """similarity column for search output; keyword-only hits have none."""
+    return f"{hit['similarity']:.3f}" if "similarity" in hit else "  -  "
+
+
 def main():
     p = argparse.ArgumentParser(prog="yttriage", description="Self-hosted YouTube triage")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -43,6 +48,7 @@ def main():
     q.add_argument("--status", default="all", help="open | new | saved | done | hidden | all (default: all)")
     q.add_argument("-t", "--transcripts", action="store_true", help="search transcript passages instead of videos")
     q.add_argument("--video", default="", help="with -t: search inside one video")
+    q.add_argument("-m", "--mode", default="hybrid", choices=["hybrid", "vector", "keyword"])
     ft = sub.add_parser("fetch-transcripts", help="fetch missing transcripts slowly (for transcript search)")
     ft.add_argument("--verdict", default="watch", help="watch | summary | skip | '' = any (default: watch)")
     ft.add_argument("--source", default="", help="sub | WL | playlist id")
@@ -97,14 +103,16 @@ def main():
     elif args.cmd == "search":
         from . import tools
         if args.transcripts:
-            res = tools.search_transcripts(conn, cfg, args.query, args.video, status=args.status, limit=args.k)
+            res = tools.search_transcripts(conn, cfg, args.query, args.video, status=args.status, limit=args.k,
+                                           mode=args.mode)
             for p in res["passages"]:
-                print(f"{p['similarity']:.3f}  {p['title'][:60]}  @ {p['at']}  {p['url']}\n       {p['text'][:220]}")
+                print(f"{_sim(p)}  {p['match']:7}  {p['title'][:60]}  @ {p['at']}  {p['url']}\n"
+                      f"                {p['text'][:220]}")
             print(res.get("note") or f"({res['videos_with_transcripts']} videos with transcripts indexed)")
             return
-        res = tools.semantic_search(conn, cfg, args.query, status=args.status, limit=args.k)
+        res = tools.semantic_search(conn, cfg, args.query, status=args.status, limit=args.k, mode=args.mode)
         for v in res["videos"]:
-            print(f"{v['similarity']:.3f}  {v.get('verdict', '-'):7}  {v['title'][:80]}  ({v['channel']})")
+            print(f"{_sim(v)}  {v['match']:7}  {v.get('verdict', '-'):7}  {v['title'][:80]}  ({v['channel']})")
         if res.get("note"):
             print(res["note"])
         return
