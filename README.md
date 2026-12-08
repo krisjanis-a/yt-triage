@@ -205,6 +205,7 @@ change Watch Later at all and allows only about 200 playlist inserts a day.
   never rotates that session.
 
 ## Commands
+- `make test`: pytest suite (temporary DB, fake YouTube client, no network)
 - `yttriage run [--no-scheduler]`: web UI plus background polling
 - `yttriage poll` · `yttriage triage [--limit N]`
 - `yttriage import-wl` · `yttriage import-playlist <url>` · `yttriage import-subs subscriptions.csv`
