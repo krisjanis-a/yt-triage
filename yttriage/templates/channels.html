@@ -44,9 +44,9 @@
   @media (max-width: 700px) { .ch { flex-wrap:wrap; } .ch .av { width:48px; height:48px; } .ch .ctrl { width:100%; } }
 {% endblock %}
 {% block main %}
-<div class="page-h"><h1>Channels</h1><span class="sub">{{ rows|length }} followed</span></div>
+<div class="page-h" data-live="count"><h1>Channels</h1><span class="sub">{{ rows|length }} followed</span></div>
 
-<div class="acct">
+<div class="acct" data-live="acct">
   {% if google.connected %}
     <span class="dot {{ 'bad' if google.error else 'on' }}"></span>
     <div class="who"><strong>YouTube account connected</strong>{% if google.channel_title %} · {{ google.channel_title }}{% endif %}
@@ -66,7 +66,7 @@
     {% else %}<button class="red" disabled title="Set up the Google client first (see below)">Connect YouTube account</button>{% endif %}
   {% endif %}
   {% if not google.configured %}
-  <details class="setup"><summary>One-time setup (about 5 minutes)</summary>
+  <details class="setup" id="setup"><summary>One-time setup (about 5 minutes)</summary>
     <ol>
       <li>In <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Cloud → Google Auth Platform</a>
         (same project as your API key): <b>Branding</b> → app name + your email; <b>Audience</b> → External.</li>
@@ -95,6 +95,7 @@
   <b>1–9</b> = triaged by the AI, which weighs your rating · <b>Unrated</b> = triaged by the AI alone ·
   <b>0</b> = still collected, auto-skipped. You can also rate channels you don't follow from a video's page.</p>
 
+<div data-live="list">
 {% if rows %}
 <div class="ctools">
   <input type="search" id="cfilter" placeholder="Filter channels" oninput="filterCh(this.value)">
@@ -125,7 +126,8 @@
     {% if c.last_error %}<div class="err">{{ c.last_error[:120] }}</div>{% endif %}
   </div>
   <div class="ctrl">
-    <select onchange="rateChannel('{{ c.id }}', this.value).then(() => this.closest('.ch').classList.toggle('muted-ch', this.value === '0'))" title="Channel rating 0-10">
+    <select data-saved="{{ c.rating if c.rating is not none else '' }}" title="Channel rating 0-10"
+      onchange="rateChannel(this, '{{ c.id }}').then(ok => ok && this.closest('.ch').classList.toggle('muted-ch', this.value === '0'))">
       {{ rating.options(c.rating) }}
     </select>
     {% if c.origin == 'youtube' %}<span class="synced" title="Synced from your YouTube subscriptions. To stop following, unsubscribe on YouTube (the next sync removes it) or rate it 0 here.">
@@ -136,12 +138,17 @@
 {% else %}
 <div class="empty">No channels yet. Add one above{% if not google.connected %}, import a Takeout file{% endif %} or connect your YouTube account.</div>
 {% endfor %}
+</div>
 {% endblock %}
 {% block script %}
 <script>
 async function add() {
-  const r = await api('/api/channels', {url: document.getElementById('url').value, rating: document.getElementById('rating').value});
-  location.reload();
+  const url = document.getElementById('url'), rating = document.getElementById('rating');
+  const r = await api('/api/channels', {url: url.value, rating: rating.value}).catch(() => null);
+  if (!r) return;
+  url.value = ''; rating.value = '';
+  toast(r.title ? `Added ${r.title}` : 'Channel added', {type: 'success'});
+  softRefresh();
 }
 async function imp() {
   const f = document.getElementById('file').files[0];
@@ -150,7 +157,8 @@ async function imp() {
   const res = await fetch('/api/channels/import', {method: 'POST', body: fd});
   const r = await res.json().catch(() => ({}));
   if (!res.ok) return toast(typeof r.detail === 'string' ? r.detail : `Import failed (${res.status})`, {type: 'error', title: 'Import failed'});
-  flash(`Press "Check now" to fetch their latest videos.`, {type: 'success', title: `Added ${r.added} channels`}); location.reload();
+  document.getElementById('file').value = '';
+  toast(`Press "Check now" to fetch their latest videos.`, {type: 'success', title: `Added ${r.added} channels`}); softRefresh();
 }
 async function syncNow(btn) {
   btn.disabled = true;
@@ -162,7 +170,7 @@ async function disconnect() {
   if (!await confirmDialog({title: 'Disconnect YouTube account?', ok: 'Disconnect', danger: true,
       message: 'Revokes yt-triage\'s access at Google and deletes the stored sign-in. Your channels here stay; they just stop syncing.'})) return;
   await api('/api/google/disconnect');
-  flash('YouTube account disconnected', {type: 'success'}); location = '/channels';
+  toast('YouTube account disconnected', {type: 'success'}); softRefresh();
 }
 (() => {
   const q = new URLSearchParams(location.search);
@@ -170,7 +178,8 @@ async function disconnect() {
   if (q.get('google_error')) toast(q.get('google_error'), {type: 'error', title: 'Could not connect'});
   if (q.has('google_connected') || q.has('google_error')) history.replaceState(null, '', '/channels');
 })();
-window.onJobsDone = () => location.reload();
+window.onJobsDone = softRefresh;
+document.addEventListener('softrefresh', () => filterCh(document.getElementById('cfilter')?.value || ''));
 function filterCh(q) {
   q = q.trim().toLowerCase();
   document.querySelectorAll('.ch').forEach(el => { el.hidden = !!q && !el.dataset.name.includes(q); });
@@ -178,7 +187,7 @@ function filterCh(q) {
 async function del(id, btn) {
   if (!await confirmDialog({title: 'Stop following this channel?', ok: 'Unfollow', danger: true,
       message: 'Only in yt-triage; your YouTube subscription is unchanged. Videos already stored stay.'})) return;
-  await api('/api/channels/' + id, {delete: true}); btn.closest('.ch').remove();
+  await api('/api/channels/' + id, {delete: true}); btn.closest('.ch').remove(); softRefresh(['count']);
 }
 </script>
 {% endblock %}

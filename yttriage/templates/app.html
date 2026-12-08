@@ -45,7 +45,7 @@
     <p style="margin-bottom:0"><button class="primary" id="runbtn">{{ 'Run' if a.uses_llm else 'Generate report' }}</button>
       {% if a.uses_llm %}<span class="hint">Uses the AI (summary model).</span>{% endif %}</p>
   </form>
-  <div class="card">
+  <div class="card" data-live="results">
     <strong>Results</strong>
     <table class="list" style="margin-top:6px">
       {% for o in outputs %}
@@ -68,6 +68,6 @@ async function run(e) {
   } finally { setTimeout(() => btn.disabled = false, 1500); }
   return false;
 }
-window.onJobsDone = () => location.reload();
+window.onJobsDone = softRefresh;
 </script>
 {% endblock %}

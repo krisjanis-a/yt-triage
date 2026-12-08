@@ -34,7 +34,7 @@
   .pl .acts button.ghost:hover { color:var(--fg); }
 {% endblock %}
 {% block main %}
-<div class="page-h"><h1>Playlists</h1><span class="sub">{{ rows|length }} imported</span></div>
+<div class="page-h" data-live="count"><h1>Playlists</h1><span class="sub">{{ rows|length }} imported</span></div>
 <div class="addbar">
   <button class="red" onclick="imp('WL')" {{ 'disabled' if not has_cookies }}>Import Watch Later</button>
   <input id="url" placeholder="Playlist URL (public, unlisted, or private with cookies)" onkeydown="if(event.key==='Enter')imp(this.value)">
@@ -46,7 +46,7 @@
 <p class="muted small note">Re-importing updates positions and drops videos you removed on YouTube. Importing never changes anything on YouTube.
   New videos are not triaged automatically: use "Triage" (one LLM call per 15 videos or so).</p>
 
-<div class="grid">
+<div class="grid" data-live="grid">
 {% for p in rows %}
 {% set href = '/?verdict=all&status=all&source=' ~ (p.id|urlencode) ~ '&order=position' %}
 <div class="pl" id="pl-{{ loop.index }}">
@@ -89,9 +89,9 @@ async function triage(pid, n) {
 async function del(id, btn) {
   if (!await confirmDialog({title: 'Remove this playlist?', ok: 'Remove', danger: true,
       message: 'Removes it from yt-triage only. Nothing changes on YouTube, and you can import it again any time.'})) return;
-  await api('/api/playlists/' + encodeURIComponent(id) + '/delete'); btn.closest('.pl').remove();
+  await api('/api/playlists/' + encodeURIComponent(id) + '/delete'); btn.closest('.pl').remove(); softRefresh(['count']);
 }
-window.onJobsDone = () => location.reload();
+window.onJobsDone = softRefresh;
 if (localStorage.getItem('thumbs') !== '') { document.body.classList.add('thumbs'); document.querySelectorAll('img[data-src]').forEach(i => { i.src = i.dataset.src; }); }
 </script>
 {% endblock %}

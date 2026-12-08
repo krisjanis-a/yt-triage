@@ -167,6 +167,9 @@
   dialog.confirm p { margin:0; padding:0 22px 16px; color:var(--muted); line-height:1.5; }
   dialog.confirm .actions { display:flex; justify-content:flex-end; gap:8px; padding:8px 18px 18px; }
   .empty { color:var(--muted); padding:48px; text-align:center; }
+  select.saved { animation:saved 1.2s ease-out; }  /* brief confirmation after a save */
+  @keyframes saved { from { box-shadow:0 0 0 3px var(--watch); } }
+  select:disabled { opacity:.6; }
   {% block style %}{% endblock %}
 </style>
 </head>
@@ -210,7 +213,7 @@
   </div>
 </header>
 <div class="shell">
-<nav class="guide" aria-label="Main">
+<nav class="guide" aria-label="Main" data-live="nav">
   {% for key, href, label in [('inbox','/','Videos'),('saved','/?verdict=all&status=saved','Saved'),('channels','/channels','Channels'),('playlists','/playlists','Playlists'),('history','/history','History'),
                               ('apps','/apps','Apps'),('chat','/chat','Chat'),('settings','/settings','Settings')] %}
     {% if key == 'apps' %}<hr class="full">{% endif %}
@@ -264,7 +267,9 @@ function flash(msg, opts) { sessionStorage.setItem('flash', JSON.stringify([msg,
 (() => { const f = sessionStorage.getItem('flash'); if (f) { sessionStorage.removeItem('flash'); toast(...JSON.parse(f)); } })();
 
 // ── confirm dialog ── if (!await confirmDialog({title, message, ok:'Delete', danger:true})) return;
-function confirmDialog({title, message = '', ok = 'Confirm', cancel = 'Cancel', danger = false}) {
+// choiceDialog(...) resolves 'ok', 'cancel' or '' (dismissed with Esc) when the cancel button is a real choice.
+function confirmDialog(opts) { return choiceDialog(opts).then(v => v === 'ok'); }
+function choiceDialog({title, message = '', ok = 'Confirm', cancel = 'Cancel', danger = false}) {
   const d = document.getElementById('confirm');
   document.getElementById('cf-title').textContent = title;
   document.getElementById('cf-msg').textContent = message;
@@ -273,26 +278,90 @@ function confirmDialog({title, message = '', ok = 'Confirm', cancel = 'Cancel', 
   document.getElementById('cf-cancel').textContent = cancel;
   d.returnValue = '';
   d.showModal(); (danger ? document.getElementById('cf-cancel') : okBtn).focus();  // Enter never confirms a destructive action
-  return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'ok'), {once: true}));
+  return new Promise(res => d.addEventListener('close', () => res(d.returnValue), {once: true}));
 }
 
+let inflight = 0;  // api() requests not answered yet; softRefresh waits for them so it never renders stale values
 async function api(url, body) {
-  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    const msg = typeof data.detail === 'string' ? data.detail : `Request failed (${r.status})`;
-    toast(msg, {type: 'error', title: 'Something went wrong'});
-    throw new Error(msg);
+  inflight++;
+  try {
+    const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const msg = typeof data.detail === 'string' ? data.detail : `Request failed (${r.status})`;
+      toast(msg, {type: 'error', title: 'Something went wrong'});
+      throw new Error(msg);
+    }
+    return data;
+  } finally { inflight--; }
+}
+
+// ── soft refresh ── re-renders the page's [data-live] regions (and the sidebar counts) from the server instead of
+// reloading: scroll position, focus, typed text, ticked boxes and open <details> survive. Waits while a dialog is open
+// or a save is in flight. softRefresh(['list']) limits it to some regions; resolves the fetched document (or null).
+let refreshChain = Promise.resolve();
+function softRefresh(names) {
+  const run = refreshChain.then(() => doSoftRefresh(names)).catch(() => null);
+  refreshChain = run;
+  return run;
+}
+async function doSoftRefresh(names) {
+  const busy = () => document.querySelector('dialog[open]') || inflight;
+  let doc = null;
+  do {
+    for (let d; busy(); )
+      await ((d = document.querySelector('dialog[open]')) ? new Promise(r => d.addEventListener('close', r, {once: true}))
+                                                          : new Promise(r => setTimeout(r, 100)));
+    const res = await fetch(location.href, {cache: 'no-store'});
+    if (!res.ok) return null;
+    doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+  } while (busy());  // the user started another change while we fetched: fetch again after it
+  const key = el => !el?.matches?.('input, select, textarea, details') ? null : el.id ? '#' + el.id
+    : (el.type === 'checkbox' || el.type === 'radio') ? `${el.name}|${el.className}|${el.value}` : null;
+  const act = document.activeElement, actKey = key(act);
+  let selStart = null, selEnd = null;
+  try { selStart = act.selectionStart; selEnd = act.selectionEnd; } catch (e) {}
+  const thumbs = document.body.classList.contains('thumbs');
+  for (const el of document.querySelectorAll('[data-live]')) {
+    if (names && !names.includes(el.dataset.live) && el.dataset.live !== 'nav') continue;
+    const next = doc.querySelector(`[data-live="${el.dataset.live}"]`);
+    if (!next) continue;
+    const fresh = new Map();
+    next.querySelectorAll('input, select, textarea, details').forEach(n => { const k = key(n); if (k) fresh.set(k, n); });
+    el.querySelectorAll('input, select, textarea, details').forEach(o => {  // carry over only what the user changed
+      const n = fresh.get(key(o));
+      if (!n) return;
+      if (o.tagName === 'DETAILS') n.open = o.open;
+      else if (o.type === 'checkbox' || o.type === 'radio') { if (o.checked !== o.defaultChecked && !n.disabled) n.checked = o.checked; }
+      else if (o.tagName === 'SELECT') { if (![...o.options].some(x => x.defaultSelected && x.selected)) n.value = o.value; }
+      else if (o.type !== 'file' && o.value !== o.defaultValue) n.value = o.value;
+    });
+    el.replaceWith(next);
+    if (thumbs) next.querySelectorAll('img[data-src]').forEach(i => { i.src = i.dataset.src; });
   }
-  return data;
+  if (actKey && !document.contains(act)) {
+    const el = [...document.querySelectorAll('input, select, textarea, details')].find(e => key(e) === actKey);
+    if (el) { el.focus({preventScroll: true}); try { if (selStart !== null) el.setSelectionRange(selStart, selEnd); } catch (e) {} }
+  }
+  document.dispatchEvent(new CustomEvent('softrefresh'));
+  return doc;
 }
 
 // ── channel rating (channels page + video page) ── '' = unrated, '0'..'10'
-async function rateChannel(id, value) {
-  const apply = await confirmDialog({title: 'Apply to existing videos too?', ok: 'Also existing', cancel: 'Only new videos',
+// Saves the rating chosen in sel. Esc on the dialog or a failed save puts the stored value back. Resolves true if saved.
+async function rateChannel(sel, id) {
+  const value = sel.value, prev = sel.dataset.saved ?? '';
+  const choice = await choiceDialog({title: 'Apply to existing videos too?', ok: 'Also existing', cancel: 'Only new videos',
       message: "The new rating always applies to future videos. Re-triage this channel's unwatched videos now as well?"});
-  await api('/api/channels/' + id, {rating: value, apply});
-  if (apply) { await api('/api/triage'); kick(); }
+  if (!choice) { sel.value = prev; return false; }
+  sel.disabled = true;
+  try { await api('/api/channels/' + id, {rating: value, apply: choice === 'ok'}); }
+  catch (e) { sel.value = prev; return false; }
+  finally { sel.disabled = false; }
+  sel.dataset.saved = value;
+  sel.classList.remove('saved'); void sel.offsetWidth; sel.classList.add('saved');
+  if (choice === 'ok') { await api('/api/triage').catch(() => {}); kick(); }
+  return true;
 }
 
 // ── AI kill switch ──
@@ -381,11 +450,11 @@ async function pollJobs() {
     jobs = s.jobs;
     const now = Object.fromEntries(jobs.map(j => [j.key + j.started, j.state]));
     const run = jobs.some(j => j.state === 'running');
-    const willReload = !!(hadRunning && !run && window.onJobsDone);
-    if (seen) notifyFinished(seen, willReload);
+    const done = !!(hadRunning && !run && window.onJobsDone);
+    if (seen) notifyFinished(seen, done && window.onJobsDone.navigates);  // toasts must survive a navigation
     seen = now;
     renderJobs();
-    if (willReload) window.onJobsDone();
+    if (done) window.onJobsDone();
     hadRunning = run;
   } catch (e) {}
   clearTimeout(pollTimer);

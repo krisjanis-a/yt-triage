@@ -74,7 +74,7 @@
 {% endblock %}
 {% block main %}
 {% set DOT = {'watch':'v-watch','summary':'v-summary','skip':'v-skip'} %}
-<div class="page-h"><h1>History</h1>
+<div class="page-h" data-live="count"><h1>History</h1>
   <span class="sub">{% if stats.entries %}{{ '{:,}'.format(stats.videos) }} videos
     {% if stats.first %}· exact times {{ stats.first[:10] }} – {{ stats.last[:10] }}{% endif %}{% endif %}</span></div>
 
@@ -113,6 +113,7 @@
   </div>
   {% endif %}
 
+  <div data-live="list">
   {% if timeline|length > 1 %}
   {% set MN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'] %}
   <div class="tl {{ 'has-sel' if start or end }}">
@@ -161,16 +162,17 @@
     {% if pg < pages %}<a href="{{ url(page=pg + 1) }}"><button class="ghost">Next →</button></a>{% endif %}
   </div>
   {% endif %}
+  </div>
 </div>
 
-<aside class="side">
+<aside class="side" data-live="side">
   {% if top %}
   <section>
     <h4>Most watched channels</h4>
     <ol>{% for t in top %}<li><a href="{{ url(channel=t.channel_id, page='') }}" class="{{ 'on' if t.channel_id == channel }}">{{ t.title or t.channel_id }}</a><span>{{ t.n }}</span></li>{% endfor %}</ol>
   </section>
   {% endif %}
-  <details class="src">
+  <details class="src" id="src">
     <summary>Sources & indexing{% if cover.looked_up < cover.videos or not cover.embedded %} <span class="muted">· setup incomplete</span>{% endif %}</summary>
     <div class="cov">Details: <b>{{ '{:,}'.format(cover.looked_up) }}</b> of {{ '{:,}'.format(cover.videos) }} looked up{% if cover.unavailable %} ({{ '{:,}'.format(cover.unavailable) }} unavailable){% endif %}</div>
     {% set left = cover.videos - cover.looked_up %}
@@ -202,15 +204,15 @@ async function histImp() {
   const res = await fetch('/api/history/import', {method: 'POST', body: fd});
   const r = await res.json().catch(() => ({}));
   if (!res.ok) return toast(typeof r.detail === 'string' ? r.detail : `Import failed (${res.status})`, {type: 'error', title: 'Import failed'});
-  flash(`${r.new.toLocaleString()} new, ${r.marked_watched.toLocaleString()} tracked videos marked watched`,
-        {type: 'success', title: `History: ${r.history.toLocaleString()} watches read`}); location.reload();
+  toast(`${r.new.toLocaleString()} new, ${r.marked_watched.toLocaleString()} tracked videos marked watched`,
+        {type: 'success', title: `History: ${r.history.toLocaleString()} watches read`}); softRefresh();
 }
 async function track(vid, btn) {
   await api('/api/history/' + vid + '/track');
   btn.outerHTML = '<span class="badge">in yt-triage · not triaged</span>';
   toast('Added. It will be triaged with the next batch.', {type: 'success'});
 }
-window.onJobsDone = () => location.reload();
+window.onJobsDone = softRefresh;
 if (localStorage.getItem('thumbs') !== '') { document.body.classList.add('thumbs'); document.querySelectorAll('img[data-src]').forEach(i => { i.src = i.dataset.src; }); }
 </script>
 {% endblock %}

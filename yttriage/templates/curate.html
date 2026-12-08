@@ -38,12 +38,14 @@
 {% block main %}
 <div class="crumb"><a href="/apps">← Apps</a></div>
 <h1>Watch Later curator</h1>
+<div data-live="head">
 <p class="muted" style="margin:0">{{ '{:,}'.format(wl_total) }} videos in Watch Later · {{ wl_gone }} unavailable ·
   {{ pend|length }} pending change{{ '' if pend|length == 1 else 's' }}. Nothing changes on YouTube until you approve.</p>
 {% if applying %}<p class="card small"><span class="spin" style="display:inline-block;vertical-align:-1px"></span>
-  Applying approved changes on YouTube… this page reloads when it finishes.</p>{% endif %}
+  Applying approved changes on YouTube… this page updates when it finishes.</p>{% endif %}
+</div>
 
-<nav class="tabs">
+<nav class="tabs" data-live="tabs">
   <a href="/curate" class="{{ 'on' if tab == 'filter' }}">Filter</a>
   <a href="/curate?tab=pending" class="{{ 'on' if tab == 'pending' }}">Pending ({{ pend|length }})</a>
   <a href="/curate?tab=done" class="{{ 'on' if tab == 'done' }}">Done</a>
@@ -128,6 +130,7 @@
     when no filter is set. Uses the triage model; titles and metadata only. {% if not ai_on %}<b>AI is switched off.</b>{% endif %}</div>
 </div>
 
+<div data-live="results">
 {% if note %}<p class="muted small">{{ note }}</p>{% endif %}
 {% if filtered %}
   {% if rows %}
@@ -168,8 +171,10 @@
     {% if wl_gone %}<br><a href="/curate?unavailable=1">Show the {{ wl_gone }} unavailable videos</a>{% endif %}
     {% if ov and ov.dups %}<br><a href="/curate?dups=1">Show the {{ ov.dups }} possible duplicates</a>{% endif %}</div>
 {% endif %}
+</div>
 
 {% elif tab == 'pending' %}
+<div data-live="pending">
   {% if pend %}
   <div class="bar">
     <button class="ghost" onclick="pendAll(true)">Select all</button><button class="ghost" onclick="pendAll(false)">None</button>
@@ -206,8 +211,10 @@
   {% endfor %}
   </table>
   {% else %}<div class="empty">No pending changes. Pick videos on the <a href="/curate">Filter</a> tab.</div>{% endif %}
+</div>
 
 {% else %}
+<div data-live="done">
   {% if log_rows %}
   <div class="bar">
     <button class="red" onclick="undoSel(this)" {{ 'disabled' if applying }}>Put back in Watch Later</button>
@@ -226,6 +233,7 @@
     {% endfor %}
   </table>
   {% else %}<div class="empty">Nothing applied yet.</div>{% endif %}
+</div>
 {% endif %}
 
 <script>
@@ -252,9 +260,9 @@ async function propose(btn) {
   const r = await api('/api/curate/propose', {ids: s.map(el => el.value), action, target, reasons}).catch(() => null);
   btn.disabled = false;
   if (!r) return;
-  flash(`${r.proposed} added to pending` + (r.skipped.length ? `, ${r.skipped.length} skipped (${r.skipped[0].why})` : ''),
+  toast(`${r.proposed} added to pending` + (r.skipped.length ? `, ${r.skipped.length} skipped (${r.skipped[0].why})` : ''),
         {type: 'success', title: 'Pending changes'});
-  location.reload();
+  softRefresh();
 }
 async function runPrompt(btn) {
   const prompt = document.getElementById('prompt').value.trim();
@@ -267,10 +275,11 @@ async function runPrompt(btn) {
   if (r.started) kick(); else toast('A prompt filter is already running', {type: 'warning'});
   window.onJobsDone = async () => {
     const last = await (await fetch('/api/curate/last-run')).json();
-    if (!last.run) return location.reload();
+    if (!last.run) { window.onJobsDone = softRefresh; return softRefresh(); }
     const q = new URLSearchParams(filters); q.set('run', last.run);
     location.href = '/curate?' + q;
   };
+  window.onJobsDone.navigates = true;
 }
 async function approve(all) {
   const boxes = [...document.querySelectorAll('.psel')], sel = boxes.filter(el => el.checked);
@@ -286,7 +295,7 @@ async function approve(all) {
   if (!r) return;
   if (r.started) { toast(`${r.approved} approved, applying…`, {type: 'success'}); kick(); }
   else toast('Already applying; the new approvals are picked up next run', {type: 'warning'});
-  window.onJobsDone = () => location.reload();
+  softRefresh();
 }
 async function undoSel(btn) {
   const ids = [...document.querySelectorAll('.usel:checked')].map(el => +el.value);
@@ -298,15 +307,16 @@ async function undoSel(btn) {
   const r = await api('/api/curate/undo', {ids}).catch(() => null);
   btn.disabled = false;
   if (!r) return;
-  if (r.started) { toast(`${r.queued} queued, applying…`, {type: 'success'}); kick(); window.onJobsDone = () => location.reload(); }
+  if (r.started) { toast(`${r.queued} queued, applying…`, {type: 'success'}); kick(); softRefresh(); }
   else if (r.queued) toast('Already applying; the undo runs next (Pending tab → Resume)', {type: 'warning'});
   else toast('Nothing to undo', {type: 'warning'});
 }
 async function resume() {
   const r = await api('/api/curate/apply').catch(() => null);
-  if (r && r.started) { kick(); window.onJobsDone = () => location.reload(); }
+  if (r && r.started) { kick(); softRefresh(); }
 }
-{% if applying %}window.onJobsDone = () => location.reload();{% endif %}
+window.onJobsDone = () => softRefresh();  // runs before base.html's script defines softRefresh · counts, pending rows and the applying state follow finished jobs
+document.addEventListener('softrefresh', updateSel);
 function pendAll(on) { document.querySelectorAll('.psel').forEach(el => el.checked = on); }
 async function discard(all) {
   const ids = [...document.querySelectorAll('.psel:checked')].map(el => +el.value);
@@ -314,7 +324,7 @@ async function discard(all) {
   if (!await confirmDialog({title: all ? 'Discard all pending changes?' : `Discard ${ids.length} change(s)?`,
       message: 'They will not be applied. You can propose them again later.', ok: 'Discard', danger: true})) return;
   const r = await api('/api/curate/discard', all ? {all: true} : {ids}).catch(() => null);
-  if (r) { flash(`${r.discarded} discarded`, {type: 'success'}); location.reload(); }
+  if (r) { toast(`${r.discarded} discarded`, {type: 'success'}); softRefresh(); }
 }
 </script>
 {% endblock %}

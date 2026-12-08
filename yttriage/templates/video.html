@@ -39,7 +39,7 @@
 {% set tier = 'hi' if video.score is not none and video.score >= 70 else 'mid' if video.score is not none and video.score >= 40 else 'lo' %}
 <div class="grid">
 <div>
-  <a class="player" href="/out/{{ video.id }}" target="_blank" rel="noopener" title="Watch on YouTube (marks it done)">
+  <a class="player" data-live="player" href="/out/{{ video.id }}" target="_blank" rel="noopener" title="Watch on YouTube (marks it done)">
     <img data-src="https://i.ytimg.com/vi/{{ video.id }}/hqdefault.jpg" alt="">
     <span class="play"><svg viewBox="0 0 24 24" width="26" height="26" fill="#fff" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg></span>
     <span class="hint">Opens on YouTube</span>
@@ -47,12 +47,12 @@
     {% if video.watched_at %}<span class="bar-s" title="Watched"></span>{% endif %}
   </a>
   <h1>{{ video.title or video.id }}</h1>
-  <div class="owner">
+  <div class="owner" data-live="owner">
     <a href="https://www.youtube.com/channel/{{ video.channel_id }}" target="_blank" rel="noopener" title="Channel on YouTube">
     {% if channel_thumb %}<img class="av" src="{{ channel_thumb }}" alt="" referrerpolicy="no-referrer">
     {% else %}<span class="av" style="background:hsl({{ ((video.channel_title or '?')|length * 47) % 360 }} 45% 45%)">{{ (video.channel_title or '?')[:1]|upper }}</span>{% endif %}</a>
     <div class="who"><b>{{ video.channel_title }}</b><span class="muted small">sources: {{ sources|join(', ') }} · status: {{ video.status }}</span></div>
-    {% if video.channel_id %}<select onchange="rateChannel('{{ video.channel_id }}', this.value)" title="Channel rating 0-10 (applies to all videos from this channel)">
+    {% if video.channel_id %}<select data-saved="{{ channel_rating if channel_rating is not none else '' }}" onchange="rateChannel(this, '{{ video.channel_id }}')" title="Channel rating 0-10 (applies to all videos from this channel)">
       {{ rating.options(channel_rating) }}</select>{% endif %}
     <span class="spacer"></span>
     <button id="sumbtn" class="primary" onclick="summarize()">{{ 'Re-summarize' if summary else 'Summarize' }}</button>
@@ -61,7 +61,7 @@
     <button onclick="setWatched({{ 'false' if video.watched_at else 'true' }})" class="{{ 'primary' if video.watched_at }}" title="I watched this (just a flag, changes nothing else)">{{ '✓ Watched' if video.watched_at else 'Mark watched' }}</button>
     <span class="seg" title="Status">{% for s in ['saved','done','hidden','new'] %}<button onclick="setStatus('{{ s }}')" class="{{ 'primary' if video.status==s }}">{{ s }}</button>{% endfor %}</span>
   </div>
-  <div class="descbox">
+  <div class="descbox" data-live="desc">
     <div class="top">
       {% if video.verdict %}<span class="badge v-{{ video.verdict }}">{{ video.verdict }}</span>{% endif %}
       {% if video.score is not none %}<span class="score {{ tier }}">{{ video.score }}</span>{% endif %}
@@ -70,9 +70,9 @@
       {% if video.watched_at %}<span class="badge">✓ watched {{ video.watched_at[:10] }}</span>{% endif %}
     </div>
     {% if video.reason %}<p>{{ video.reason }} <span class="muted small">— {{ video.triaged_by }}</span></p>{% endif %}
-    <details style="margin-top:6px"><summary class="small">Full description</summary><pre class="desc">{{ video.description }}</pre></details>
+    <details id="fulldesc" style="margin-top:6px"><summary class="small">Full description</summary><pre class="desc">{{ video.description }}</pre></details>
   </div>
-    <div class="card">
+    <div class="card" data-live="summary">
       {% if summary %}
         <div class="md">{{ summary.markdown|md|safe }}</div>
         <p class="muted small">Summary by {{ summary.model }} · {{ summary.created_at|localtime }}</p>
@@ -124,11 +124,10 @@ async function summarize() {
   document.getElementById('sumbtn').disabled = true;
   await api('/api/video/' + VID + '/summarize'); kick();
 }
-async function setVerdict(v) { await api('/api/video/' + VID, {verdict: v}); location.reload(); }
-async function setWatched(on) { await api('/api/video/' + VID, {watched: on}); location.reload(); }
-async function setStatus(s) { await api('/api/video/' + VID, {status: s}); location.reload(); }
+async function save(body) { if (await api('/api/video/' + VID, body).catch(() => null)) softRefresh(); }
+const setVerdict = v => save({verdict: v}), setWatched = on => save({watched: on}), setStatus = s => save({status: s});
 async function retriage() { await api('/api/triage', {ids: [VID]}); kick(); }
-window.onJobsDone = () => location.reload();
+window.onJobsDone = softRefresh;
 if (localStorage.getItem('thumbs') !== '') { document.body.classList.add('thumbs'); document.querySelectorAll('img[data-src]').forEach(i => { i.src = i.dataset.src; }); }
 document.querySelector('details:has(#transcript)').addEventListener('toggle', async e => {
   if (!e.target.open || e.target.dataset.loaded) return;
