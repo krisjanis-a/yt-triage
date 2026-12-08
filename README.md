@@ -149,6 +149,13 @@ into `data/eval/queries.jsonl` (git-ignored; add your own lines with `"source": 
 often the "nothing relevant" note fires on queries that do have an answer. Measured here on 104 queries: MRR 0.61
 vector, 0.71 keyword, 0.76 hybrid, 0.83 hybrid + rerank.
 
+**Costs** (`yttriage rag-costs [--price-per-mtok X]`): storage, embedding time and tokens per video and per
+transcript, transcript coverage per verdict, and what transcripts add on the eval's "what was said" questions.
+Measured here: a video's metadata vector is 1.5 KB and ~0.12 s to embed; a transcript is ~26 chunks, ~3.5 s, ~7,500
+tokens and ~100 KB. Embedding is cheap; the limit is fetching (YouTube blocks the IP after ~25 requests). Among the
+same 26 videos, transcripts put the right video first for 93% of exact-term questions vs 41% from metadata alone
+(paraphrased: 96% vs 81%).
+
 ## Mini-apps
 Apps live in `yttriage/apps/` and show as tiles under **Apps**; each opens its own page with its options and past
 results. Each one reads the local library (and may call the LLM) and saves a Markdown output.
@@ -172,6 +179,7 @@ and `llm.get(cfg)` for the model. Apps don't import `core`: going through the co
 - `yttriage fetch-transcripts [--verdict watch] [--source WL] [--limit 20] [--delay 5]`
 - `yttriage bench-vectors [--sizes 10000,100000,300000]` (temporary DB; changes nothing)
 - `yttriage eval-build [--videos 30] [--chunks 30]` (LLM calls) · `yttriage eval [-k 10] [--pipelines hybrid,hybrid+rerank] [--misses hybrid]`
+- `yttriage rag-costs [--price-per-mtok X]` (embeds a small sample to time it; changes nothing)
 - `yttriage mcp`
 
 ## Running it permanently

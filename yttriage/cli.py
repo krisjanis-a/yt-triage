@@ -70,6 +70,8 @@ def main():
     ev.add_argument("-k", type=int, default=10)
     ev.add_argument("--pipelines", default="", help="comma list: vector,keyword,hybrid,vector+rerank,hybrid+rerank")
     ev.add_argument("--misses", default="", help="list queries this pipeline ranked below 3")
+    rc7 = sub.add_parser("rag-costs", help="storage/time/tokens of embeddings and transcripts, and what transcripts add")
+    rc7.add_argument("--price-per-mtok", type=float, help="API embedding price in $ per million tokens, to estimate cost")
     sub.add_parser("mcp", help="MCP server on stdio for Claude Code / Claude Desktop")
     ai = sub.add_parser("ai", help="AI kill switch: on | off | status")
     ai.add_argument("state", choices=["on", "off", "status"])
@@ -139,6 +141,10 @@ def main():
     elif args.cmd == "bench-vectors":
         from . import bench
         bench.print_table(bench.run(conn, [int(x) for x in args.sizes.split(",") if x], model=cfg["embed"]["model"]))
+        return
+    elif args.cmd == "rag-costs":
+        from . import costs
+        print(costs.report(conn, cfg, args.price_per_mtok))
         return
     elif args.cmd == "eval-build":
         from . import evalset
