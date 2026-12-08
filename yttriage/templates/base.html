@@ -429,6 +429,7 @@ function notifyFinished(prev, willReload) {
     const opts = {title: j.label + (j.state === 'error' ? ' failed' : j.state === 'warning' ? ': needs attention' : ' finished'),
                   type: j.state === 'error' ? 'error' : j.state === 'warning' ? 'warning' : 'success'};
     const msg = j.error || j.summary || 'Done';
+    if (j.output && !willReload) { opts.action = {label: 'Open', fn: () => { location.href = '/outputs/' + j.output; }}; opts.ms = 10000; }
     if (willReload) flash(msg, opts); else toast(msg, opts);
   }
 }
@@ -454,6 +455,7 @@ async function pollJobs() {
     if (seen) notifyFinished(seen, done && window.onJobsDone.navigates);  // toasts must survive a navigation
     seen = now;
     renderJobs();
+    window.onJobsUpdate?.(jobs);
     if (done) window.onJobsDone();
     hadRunning = run;
   } catch (e) {}

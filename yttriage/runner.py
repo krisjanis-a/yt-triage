@@ -129,8 +129,16 @@ def dismiss(key: str | None = None):
 def running() -> list[dict]:
     """Running jobs, errors/warnings until dismissed, and successes from the last 10 minutes."""
     cutoff = time.time() - 600
-    return [{"key": k, **{x: v for x, v in j.items() if x != "result"}} for k, j in JOBS.items()
+    return [{"key": k, **{x: v for x, v in j.items() if x != "result"}, **_output_ref(j["result"])}
+            for k, j in JOBS.items()
             if j["state"] in ("running", "error", "warning") or (j["finished"] or j["started"]) > cutoff]
+
+
+def _output_ref(result) -> dict:
+    """The saved output of a mini-app job, so the UI can link to it."""
+    if isinstance(result, dict) and result.get("output"):
+        return {"output": result["output"], "output_title": result.get("output_title", "")}
+    return {}
 
 
 # ── job bodies ──
