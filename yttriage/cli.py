@@ -62,6 +62,14 @@ def main():
     ft.add_argument("--delay", type=float, default=5.0, help="seconds between requests")
     bv = sub.add_parser("bench-vectors", help="benchmark numpy vs sqlite-vec search (temporary DB, read-only)")
     bv.add_argument("--sizes", default="10000,100000,300000", help="extra collection sizes to simulate")
+    eb = sub.add_parser("eval-build", help="LLM writes test queries for sampled videos/passages (data/eval/)")
+    eb.add_argument("--videos", type=int, default=30)
+    eb.add_argument("--chunks", type=int, default=30)
+    eb.add_argument("--seed", type=int, default=1)
+    ev = sub.add_parser("eval", help="recall@k / MRR of each search pipeline on the eval set")
+    ev.add_argument("-k", type=int, default=10)
+    ev.add_argument("--pipelines", default="", help="comma list: vector,keyword,hybrid,vector+rerank,hybrid+rerank")
+    ev.add_argument("--misses", default="", help="list queries this pipeline ranked below 3")
     sub.add_parser("mcp", help="MCP server on stdio for Claude Code / Claude Desktop")
     ai = sub.add_parser("ai", help="AI kill switch: on | off | status")
     ai.add_argument("state", choices=["on", "off", "status"])
@@ -131,6 +139,19 @@ def main():
     elif args.cmd == "bench-vectors":
         from . import bench
         bench.print_table(bench.run(conn, [int(x) for x in args.sizes.split(",") if x], model=cfg["embed"]["model"]))
+        return
+    elif args.cmd == "eval-build":
+        from . import evalset
+        out = evalset.build(conn, cfg, args.videos, args.chunks, args.seed, lambda m: print(m, flush=True))
+    elif args.cmd == "eval":
+        from . import evalset
+        res = evalset.run(conn, cfg, args.k, [p for p in args.pipelines.split(",") if p] or None,
+                          lambda m: print(m, flush=True))
+        print(evalset.report(res))
+        if "error" not in res:
+            if args.misses:
+                print(f"\nbelow #3 with {args.misses}:\n" + evalset.misses(res, args.misses))
+            print(f"\nsaved {evalset.save(res)}")
         return
     elif args.cmd == "ai":
         from . import llm

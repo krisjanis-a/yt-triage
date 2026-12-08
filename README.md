@@ -142,6 +142,13 @@ precomputed vectors. Its score (`relevance`) is more absolute than similarity: h
 +8, and when nothing fits every candidate is below about -6, so the result carries a note saying so. Costs ~0.6-0.9 s
 per search on CPU (vs ~30 ms without); counts as AI for the kill switch.
 
+**Eval** (`yttriage eval-build`, `yttriage eval [--misses PIPELINE]`): `eval-build` has the LLM write two queries
+for sampled videos and transcript passages, one paraphrased ("meaning") and one around a distinctive term ("exact"),
+into `data/eval/queries.jsonl` (git-ignored; add your own lines with `"source": "manual"`). `eval` runs every pipeline
+(vector, keyword, hybrid, each with or without reranking) and prints recall@1/3/10 and MRR per query style, plus how
+often the "nothing relevant" note fires on queries that do have an answer. Measured here on 104 queries: MRR 0.61
+vector, 0.71 keyword, 0.76 hybrid, 0.83 hybrid + rerank.
+
 ## Mini-apps
 Apps live in `yttriage/apps/` and show as tiles under **Apps**; each opens its own page with its options and past
 results. Each one reads the local library (and may call the LLM) and saves a Markdown output.
@@ -164,6 +171,7 @@ and `llm.get(cfg)` for the model. Apps don't import `core`: going through the co
 - `yttriage embed [--limit N]` · `yttriage search "query" [-k 15] [--status all] [-m hybrid|vector|keyword] [--no-rerank] [-t [--video=ID]]`
 - `yttriage fetch-transcripts [--verdict watch] [--source WL] [--limit 20] [--delay 5]`
 - `yttriage bench-vectors [--sizes 10000,100000,300000]` (temporary DB; changes nothing)
+- `yttriage eval-build [--videos 30] [--chunks 30]` (LLM calls) · `yttriage eval [-k 10] [--pipelines hybrid,hybrid+rerank] [--misses hybrid]`
 - `yttriage mcp`
 
 ## Running it permanently
