@@ -7,7 +7,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS channels (
     id TEXT PRIMARY KEY,                 -- UC... channel id
     title TEXT NOT NULL DEFAULT '',
-    priority TEXT NOT NULL DEFAULT 'normal',   -- always | normal | mute
+    priority TEXT NOT NULL DEFAULT 'normal',   -- legacy, unused: migrated to channel_ratings on start
     added_at TEXT NOT NULL,
     last_polled TEXT,
     last_error TEXT
@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS videos (
 );
 CREATE INDEX IF NOT EXISTS videos_verdict ON videos (verdict, status);
 CREATE INDEX IF NOT EXISTS videos_channel ON videos (channel_id);
+CREATE TABLE IF NOT EXISTS channel_ratings (  -- your 0-10 rating of a channel, followed or not; no row = unrated
+    channel_id TEXT PRIMARY KEY,
+    rating INTEGER NOT NULL CHECK (rating BETWEEN 0 AND 10),  -- 0 = auto-skip, 10 = auto-watch, 1-9 = hint to the AI
+    rated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS channel_avatars (  -- avatar URL cache for channels you don't follow (URLs only, no files)
     channel_id TEXT PRIMARY KEY,
     thumb TEXT NOT NULL DEFAULT '',       -- '' = looked up, none found
@@ -136,6 +141,55 @@ CREATE TABLE IF NOT EXISTS watch_history (  -- your YouTube watch history (Takeo
     PRIMARY KEY (video_id, watched_at)
 );
 CREATE INDEX IF NOT EXISTS history_time ON watch_history (watched_at);
+CREATE INDEX IF NOT EXISTS history_video ON watch_history (video_id);
+CREATE INDEX IF NOT EXISTS history_channel ON watch_history (channel_id);
+CREATE VIRTUAL TABLE IF NOT EXISTS history_fts USING fts5(  -- full-text search over history, one row per video
+    video_id UNINDEXED, title, channel_title, description, tokenize='unicode61 remove_diacritics 2'
+);
+CREATE TABLE IF NOT EXISTS history_meta (  -- Data API details for history videos (kept apart from `videos`: no triage)
+    video_id TEXT PRIMARY KEY,
+    available INTEGER NOT NULL,          -- 0 = API returned nothing (removed/private)
+    duration_s INTEGER,
+    published_at TEXT DEFAULT '',
+    category_id TEXT DEFAULT '',
+    tags TEXT DEFAULT '[]',
+    description TEXT DEFAULT '',
+    view_count INTEGER,
+    fetched_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS history_embeddings (  -- one vector per history video for meaning search (embed.py)
+    video_id TEXT PRIMARY KEY,
+    model TEXT NOT NULL,
+    dim INTEGER NOT NULL,
+    text_hash TEXT NOT NULL,
+    vec BLOB NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pending_changes (  -- proposed YouTube playlist changes; nothing runs until you approve
+    id INTEGER PRIMARY KEY,
+    video_id TEXT NOT NULL,
+    action TEXT NOT NULL,                 -- remove (from Watch Later) | move (to target, then out of WL) | copy (to target)
+    target_title TEXT NOT NULL DEFAULT '',-- playlist for move/copy; created on YouTube when it does not exist yet
+    target_id TEXT NOT NULL DEFAULT '',   -- playlist id once known ('' = look up / create by title when applied)
+    reason TEXT NOT NULL DEFAULT '',      -- why it was proposed (filter match, LLM reason)
+    proposed_by TEXT NOT NULL,            -- user | chat | mcp
+    status TEXT NOT NULL DEFAULT 'proposed',  -- proposed | approved | done | failed | discarded
+    step TEXT NOT NULL DEFAULT '',        -- 'added' = a move already added to its target (retry skips the add)
+    error TEXT,
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS pending_open ON pending_changes (video_id, action, target_title)
+    WHERE status IN ('proposed', 'approved');
+CREATE INDEX IF NOT EXISTS pending_status ON pending_changes (status);
+CREATE TABLE IF NOT EXISTS curate_runs (  -- results of the LLM prompt filter on the Watch Later curator page
+    id INTEGER PRIMARY KEY,
+    prompt TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    candidates INTEGER NOT NULL DEFAULT 0,
+    result TEXT NOT NULL DEFAULT '[]',    -- [{"id", "reason"}] for the videos the model said match
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -144,7 +198,7 @@ CREATE TABLE IF NOT EXISTS settings (
 
 VERDICTS = ["watch", "summary", "skip"]
 STATUSES = ["new", "saved", "done", "hidden"]
-PRIORITIES = ["always", "normal", "mute"]
+RATING_MUTE, RATING_ALWAYS = 0, 10  # the two channel ratings triage decides by rule, without the AI
 WATCH_LATER = "WL"
 
 DEFAULT_PROFILE = """\
@@ -188,9 +242,25 @@ def _migrate(conn):
     if "thumb" not in cols:  # channel avatar URL (YouTube CDN)
         conn.execute("ALTER TABLE channels ADD COLUMN thumb TEXT NOT NULL DEFAULT ''")
         conn.commit()
+    fcols = {r["name"] for r in conn.execute("PRAGMA table_info(history_fts)")}
+    if "description" not in fcols:  # derived index: drop and rebuild with the new column on next use
+        conn.execute("DROP TABLE history_fts")
+        conn.executescript(SCHEMA)
+        conn.commit()
     vcols = {r["name"] for r in conn.execute("PRAGMA table_info(videos)")}
     if "watched_at" not in vcols:  # your own "I watched this" flag; informational only, changes nothing else
         conn.execute("ALTER TABLE videos ADD COLUMN watched_at TEXT")
+        conn.commit()
+    pcols = {r["name"] for r in conn.execute("PRAGMA table_info(pending_changes)")}
+    if "step" not in pcols:
+        conn.execute("ALTER TABLE pending_changes ADD COLUMN step TEXT NOT NULL DEFAULT ''")
+        conn.commit()
+    # channel priority -> rating: mute = 0, always = 10, normal = unrated. Resetting priority makes this run once.
+    if conn.execute("SELECT 1 FROM channels WHERE priority <> 'normal' LIMIT 1").fetchone():
+        conn.execute("""INSERT OR IGNORE INTO channel_ratings(channel_id, rating, rated_at)
+                        SELECT id, CASE priority WHEN 'mute' THEN 0 ELSE 10 END, ? FROM channels
+                        WHERE priority IN ('mute', 'always')""", (now(),))
+        conn.execute("UPDATE channels SET priority='normal'")
         conn.commit()
 
 
@@ -209,6 +279,31 @@ def set_setting(conn, key: str, value: str):
 
 def profile(conn) -> str:
     return get_setting(conn, "profile", DEFAULT_PROFILE)
+
+
+# ── channel ratings ──
+
+def channel_rating(conn, channel_id: str) -> int | None:
+    r = conn.execute("SELECT rating FROM channel_ratings WHERE channel_id=?", (channel_id,)).fetchone()
+    return r["rating"] if r else None
+
+
+def channel_ratings(conn) -> dict[str, int]:
+    return {r["channel_id"]: r["rating"] for r in conn.execute("SELECT channel_id, rating FROM channel_ratings")}
+
+
+def set_channel_rating(conn, channel_id: str, rating: int | None):
+    """rating 0-10, or None to clear it (unrated)."""
+    if rating is None:
+        conn.execute("DELETE FROM channel_ratings WHERE channel_id=?", (channel_id,))
+    else:
+        rating = int(rating)
+        if not RATING_MUTE <= rating <= RATING_ALWAYS:
+            raise ValueError("rating must be 0-10")
+        conn.execute("""INSERT INTO channel_ratings(channel_id, rating, rated_at) VALUES(?,?,?)
+                        ON CONFLICT(channel_id) DO UPDATE SET rating=excluded.rating, rated_at=excluded.rated_at""",
+                     (channel_id, rating, now()))
+    conn.commit()
 
 
 # ── videos ──

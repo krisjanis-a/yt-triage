@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+{% block title %}Watch Later curator · yt-triage{% endblock %}
+{% block style %}
+  .crumb { font-size:13px; margin-bottom:12px; } .crumb a { text-decoration:none; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .tabs { display:flex; gap:6px; margin:14px 0 12px; }
+  .tabs a { padding:6px 14px; border-radius:8px; text-decoration:none; color:var(--fg); background:var(--raised); font-weight:500; }
+  .tabs a.on { background:var(--inv-bg); color:var(--inv-fg); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:10px 14px; }
+  .grid label, .pcard label { display:block; font-size:12.5px; color:var(--muted); margin-bottom:3px; }
+  .grid input:not([type=checkbox]), .grid select { width:100%; }
+  .grid .wide { grid-column:span 2; }
+  @media (max-width: 600px) { .grid .wide { grid-column:auto; } }
+  .pair { display:flex; gap:6px; } .pair input { min-width:0; }
+  .chk { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--fg); margin-top:6px; }
+  .hint { font-size:12px; color:var(--muted); margin-top:4px; }
+  .rbar { position:sticky; top:var(--mast); z-index:3; background:var(--bg); padding:10px 0; border-bottom:1px solid var(--line); }
+  table.list td { vertical-align:middle; }
+  .th { width:120px; aspect-ratio:16/9; border-radius:8px; object-fit:cover; display:block; background:var(--raised); }
+  .t a { color:var(--fg); text-decoration:none; font-weight:500; } .t a:hover { text-decoration:underline; }
+  .why .badge { font-weight:400; margin:2px 4px 0 0; }
+  .why .badge.gone { background:var(--danger); color:#fff; }
+  .why .badge.pend { background:color-mix(in srgb, var(--accent) 22%, transparent); }
+  tr.busy td { opacity:.55; }
+  .actbar { position:sticky; bottom:0; z-index:3; display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:12px 16px;
+            background:var(--card); border:1px solid var(--line); border-radius:var(--r); box-shadow:0 -4px 16px rgba(0,0,0,.12); margin-top:12px; }
+  .actbar input { width:220px; }
+  h3.grp { font-size:15px; margin:18px 0 6px; }
+{% endblock %}
+{% block main %}
+<div class="crumb"><a href="/apps">← Apps</a></div>
+<h1>Watch Later curator</h1>
+<p class="muted" style="margin:0">{{ '{:,}'.format(wl_total) }} videos in Watch Later · {{ wl_gone }} unavailable ·
+  {{ pend|length }} pending change{{ '' if pend|length == 1 else 's' }}. Nothing changes on YouTube until you approve.</p>
+{% if applying %}<p class="card small"><span class="spin" style="display:inline-block;vertical-align:-1px"></span>
+  Applying approved changes on YouTube… this page reloads when it finishes.</p>{% endif %}
+
+<nav class="tabs">
+  <a href="/curate" class="{{ 'on' if tab == 'filter' }}">Filter</a>
+  <a href="/curate?tab=pending" class="{{ 'on' if tab == 'pending' }}">Pending ({{ pend|length }})</a>
+  <a href="/curate?tab=done" class="{{ 'on' if tab == 'done' }}">Done</a>
+</nav>
+
+{% if tab == 'filter' %}
+<form class="card" method="get" action="/curate" id="ff">
+  <div class="grid">
+    <div class="wide"><label for="kw">Keywords (comma-separated, any matches)</label>
+      <input id="kw" name="kw" value="{{ cf.kw }}" placeholder="minecraft, reaction, live stream">
+      <label class="chk"><input type="checkbox" name="kw_desc" value="1" {{ 'checked' if cf.kw_desc }}> also search descriptions</label></div>
+    <div><label for="topic">Topic (from triage)</label>
+      <select id="topic" name="topic"><option value="">any</option>
+        {% for t, n in topics %}<option value="{{ t }}" {{ 'selected' if cf.topic|lower == t }}>{{ t }} ({{ n }})</option>{% endfor %}</select></div>
+    <div class="wide"><label for="similar">Similar to (meaning search)</label>
+      <div class="pair"><input id="similar" name="similar" value="{{ cf.similar }}" placeholder="home renovation" style="flex:1">
+        <input name="similar_n" type="number" min="1" max="500" value="{{ cf.similar_n }}" title="how many best matches" style="width:80px"></div></div>
+    <div><label for="verdict">Triage verdict</label>
+      <select id="verdict" name="verdict">{% for v, l in [('', 'any'), ('watch', 'watch'), ('summary', 'summary'), ('skip', 'skip'), ('untriaged', 'not triaged')] %}
+        <option value="{{ v }}" {{ 'selected' if cf.verdict == v }}>{{ l }}</option>{% endfor %}</select></div>
+    <div><label for="channel">Channel name contains</label><input id="channel" name="channel" value="{{ cf.channel }}"></div>
+    <div><label>Channel rating (0–10)</label>
+      <div class="pair"><input name="rmin" type="number" min="0" max="10" value="{{ cf.rmin if cf.rmin is not none }}" placeholder="min">
+        <input name="rmax" type="number" min="0" max="10" value="{{ cf.rmax if cf.rmax is not none }}" placeholder="max"></div>
+      <div class="hint">Set either to leave out unrated channels.</div></div>
+    <div><label for="older">Published more than</label>
+      <select id="older" name="older"><option value="">any time ago</option>
+        {% for d, l in [(30, '1 month'), (90, '3 months'), (180, '6 months'), (365, '1 year'), (730, '2 years'), (1825, '5 years')] %}
+        <option value="{{ d }}" {{ 'selected' if cf.older == d }}>{{ l }} ago</option>{% endfor %}</select></div>
+    <div><label>Length in minutes</label>
+      <div class="pair"><input name="longer" type="number" min="0" value="{{ cf.longer if cf.longer is not none }}" placeholder="longer than">
+        <input name="shorter" type="number" min="0" value="{{ cf.shorter if cf.shorter is not none }}" placeholder="shorter than"></div></div>
+    <div><label for="run">Prompt filter result</label>
+      <select id="run" name="run"><option value="">none</option>
+        {% for r in runs %}<option value="{{ r.id }}" {{ 'selected' if cf.run == r.id }}>#{{ r.id }} · {{ r.matched }}/{{ r.candidates }} · {{ r.prompt[:50] }}</option>{% endfor %}</select></div>
+    <div><label>&nbsp;</label><label class="chk"><input type="checkbox" name="unavailable" value="1" {{ 'checked' if cf.unavailable }}> only unavailable (deleted / private)</label></div>
+  </div>
+  <div class="bar" style="margin-top:14px">
+    <button class="primary">Apply filters</button>
+    <a href="/curate"><button type="button" class="ghost">Reset</button></a>
+    <span class="spacer"></span>
+    <span class="muted small">All filters combine (AND).</span>
+  </div>
+</form>
+
+<div class="card pcard">
+  <label for="prompt">Ask the LLM to pick videos</label>
+  <div class="pair">
+    <textarea id="prompt" rows="2" placeholder="news, drama or announcements that are probably outdated by now" style="flex:1"></textarea>
+    <button class="primary" onclick="runPrompt(this)" {{ 'disabled' if not ai_on }} style="align-self:flex-start">Run</button>
+  </div>
+  <div class="hint">Checks the current filter result (up to 600 videos), or the 300 best search matches for your prompt
+    when no filter is set. Uses the triage model; titles and metadata only. {% if not ai_on %}<b>AI is switched off.</b>{% endif %}</div>
+</div>
+
+{% if note %}<p class="muted small">{{ note }}</p>{% endif %}
+{% if filtered %}
+  {% if rows %}
+  <div class="rbar bar">
+    <b>{{ rows|length }} video{{ '' if rows|length == 1 else 's' }}</b><span class="muted">· {{ '%.1f'|format(hours) }} h</span>
+    <button class="ghost" onclick="selAll(true)">Select all</button><button class="ghost" onclick="selAll(false)">None</button>
+    <span class="spacer"></span><span id="selinfo" class="muted"></span>
+  </div>
+  <table class="list" id="res">
+    {% for r in rows %}
+    <tr class="{{ 'busy' if r.pending }}">
+      <td style="width:28px"><input type="checkbox" class="sel" value="{{ r.id }}" data-dur="{{ r.duration_s or 0 }}"
+            data-why="{{ r.why|join('; ') }}" {{ 'disabled title="already has a pending change"' if r.pending }} aria-label="select"></td>
+      <td style="width:128px"><a href="/video/{{ r.id }}"><img class="th" loading="lazy" alt="" src="https://i.ytimg.com/vi/{{ r.id }}/mqdefault.jpg"></a></td>
+      <td>
+        <div class="t"><a href="/video/{{ r.id }}">{{ r.title or r.id }}</a></div>
+        <div class="muted small">{{ r.channel_title or '?' }}{% if r.rating is not none %} · rated {{ r.rating }}/10{% endif %}
+          {% if r.duration_s %} · {{ r.duration_s|dur }}{% endif %}{% if r.published_at %} · {{ r.published_at|ago }}{% endif %}
+          {% if r.verdict %} · <span class="badge v-{{ r.verdict }}">{{ r.verdict }}</span>{% endif %}</div>
+        <div class="why">
+          {% for w in r.why %}<span class="badge {{ 'gone' if w == 'unavailable' }}">{{ w }}</span>{% endfor %}
+          {% for a, t in r.pending %}<span class="badge pend">pending: {{ a }}{{ ' → ' ~ t if t }}</span>{% endfor %}
+        </div>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  <div class="actbar">
+    <select id="action" onchange="actChanged()">{% for k, l in actions.items() %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select>
+    <input id="target" list="targets" placeholder="playlist name" hidden>
+    <datalist id="targets">{% for t in targets %}<option value="{{ t }}">{% endfor %}</datalist>
+    <button class="primary" id="propose" onclick="propose(this)" disabled>Add to pending</button>
+    <span class="muted small">A missing playlist is created when the change is applied.</span>
+  </div>
+  {% else %}<div class="empty">No Watch Later videos match these filters.</div>{% endif %}
+{% else %}
+  <div class="empty">Set a filter above to list Watch Later videos.
+    {% if wl_gone %}<br><a href="/curate?unavailable=1">Show the {{ wl_gone }} unavailable videos</a>{% endif %}</div>
+{% endif %}
+
+{% elif tab == 'pending' %}
+  {% if pend %}
+  <div class="bar">
+    <button class="ghost" onclick="pendAll(true)">Select all</button><button class="ghost" onclick="pendAll(false)">None</button>
+    <button onclick="discard(false)">Discard selected</button>
+    <button class="ghost" onclick="discard(true)">Discard all</button>
+    <span class="spacer"></span>
+    {% set n_appr = pend|selectattr('status', 'equalto', 'approved')|list|length %}
+    {% if n_appr and not applying %}<button onclick="resume()">Resume {{ n_appr }} approved</button>{% endif %}
+    <button class="red" onclick="approve(false)" {{ 'disabled' if applying }}>Approve selected</button>
+    <button class="red" onclick="approve(true)" {{ 'disabled' if applying }}>Approve all</button>
+  </div>
+  <p class="muted small">Approving applies the changes on your YouTube account right away (about 1 request per 25 videos,
+    1 s apart). Moves add to the playlist first and only then remove from Watch Later. Removed deleted/private videos are
+    also dropped from the local library.</p>
+  {% set ns = namespace(g='') %}
+  {% for p in pend %}
+    {% set g = actions[p.action] ~ (' → ' ~ p.target_title if p.target_title else '') %}
+    {% if g != ns.g %}
+      {% if ns.g %}</table>{% endif %}
+      <h3 class="grp">{{ g }}{% if p.action != 'remove' and not p.target_id %} <span class="badge">new playlist</span>{% endif %}</h3>
+      <table class="list">
+      {% set ns.g = g %}
+    {% endif %}
+    <tr>
+      <td style="width:28px"><input type="checkbox" class="psel" value="{{ p.id }}" aria-label="select"></td>
+      <td><div class="t"><a href="/video/{{ p.video_id }}">{{ p.title or p.video_id }}</a></div>
+        <div class="muted small">{{ p.channel_title or '?' }}{% if p.duration_s %} · {{ p.duration_s|dur }}{% endif %}
+          · proposed by {{ p.proposed_by }} {{ p.created_at|ago }}
+          {% if p.status == 'approved' %} · <span class="badge">approved, waiting</span>{% endif %}
+          {% if p.status == 'failed' %} · <span class="badge gone">failed</span>{% endif %}</div>
+        {% if p.reason %}<div class="small">{{ p.reason }}</div>{% endif %}
+        {% if p.status == 'failed' and p.error %}<div class="small err">{{ p.error }}</div>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </table>
+  {% else %}<div class="empty">No pending changes. Pick videos on the <a href="/curate">Filter</a> tab.</div>{% endif %}
+
+{% else %}
+  {% if log_rows %}
+  <p class="muted small">Changes applied on YouTube, newest first. Undo is not built yet: to bring a video back, add it to
+    Watch Later on YouTube (the link opens it).</p>
+  <table class="list">
+    <tr><th>When</th><th>Change</th><th>Video</th></tr>
+    {% for p in log_rows %}
+    <tr><td class="small muted" style="white-space:nowrap">{{ p.decided_at|localtime }}</td>
+      <td class="small">{{ actions[p.action] }}{{ ' → ' ~ p.target_title if p.target_title }}</td>
+      <td><a href="https://www.youtube.com/watch?v={{ p.video_id }}" target="_blank" rel="noopener">{{ p.title or p.video_id }}</a>
+        {% if p.channel_title %}<span class="muted small"> · {{ p.channel_title }}</span>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<div class="empty">Nothing applied yet.</div>{% endif %}
+{% endif %}
+
+<script>
+const PURGATORY = {{ purgatory|tojson }};
+function sels() { return [...document.querySelectorAll('.sel:checked')]; }
+function updateSel() {
+  const s = sels(), h = s.reduce((a, el) => a + +el.dataset.dur, 0) / 3600;
+  const info = document.getElementById('selinfo'), btn = document.getElementById('propose');
+  if (info) info.textContent = s.length ? `${s.length} selected · ${h.toFixed(1)} h` : '';
+  if (btn) { btn.disabled = !s.length; btn.textContent = s.length ? `Add ${s.length} to pending` : 'Add to pending'; }
+}
+document.addEventListener('change', e => { if (e.target.classList.contains('sel')) updateSel(); });
+function selAll(on) { document.querySelectorAll('.sel:not(:disabled)').forEach(el => el.checked = on); updateSel(); }
+function actChanged() {
+  const a = document.getElementById('action').value, t = document.getElementById('target');
+  t.hidden = a === 'remove';
+  if (a === 'move' && !t.value) t.value = PURGATORY;
+}
+async function propose(btn) {
+  const s = sels(), action = document.getElementById('action').value, target = document.getElementById('target').value.trim();
+  if (action !== 'remove' && !target) { toast('Name the playlist', {type: 'warning'}); return; }
+  btn.disabled = true;
+  const reasons = Object.fromEntries(s.map(el => [el.value, el.dataset.why]));
+  const r = await api('/api/curate/propose', {ids: s.map(el => el.value), action, target, reasons}).catch(() => null);
+  btn.disabled = false;
+  if (!r) return;
+  flash(`${r.proposed} added to pending` + (r.skipped.length ? `, ${r.skipped.length} skipped (${r.skipped[0].why})` : ''),
+        {type: 'success', title: 'Pending changes'});
+  location.reload();
+}
+async function runPrompt(btn) {
+  const prompt = document.getElementById('prompt').value.trim();
+  if (!prompt) { toast('Describe which videos to find', {type: 'warning'}); return; }
+  const filters = Object.fromEntries([...new FormData(document.getElementById('ff'))].filter(([k, v]) => v !== '' && k !== 'run'));
+  btn.disabled = true;
+  const r = await api('/api/curate/prompt', {prompt, filters}).catch(() => null);
+  btn.disabled = false;
+  if (!r) return;
+  if (r.started) kick(); else toast('A prompt filter is already running', {type: 'warning'});
+  window.onJobsDone = async () => {
+    const last = await (await fetch('/api/curate/last-run')).json();
+    if (!last.run) return location.reload();
+    const q = new URLSearchParams(filters); q.set('run', last.run);
+    location.href = '/curate?' + q;
+  };
+}
+async function approve(all) {
+  const boxes = [...document.querySelectorAll('.psel')], sel = boxes.filter(el => el.checked);
+  const ids = sel.map(el => +el.value), n = all ? boxes.length : ids.length;
+  if (!n) { toast('Select changes to approve', {type: 'warning'}); return; }
+  if (!await confirmDialog({title: `Apply ${n} change${n === 1 ? '' : 's'} on YouTube?`, ok: 'Apply on YouTube', danger: true,
+      message: 'This changes your YouTube account now: videos are removed from Watch Later and/or added to playlists ' +
+               '(missing playlists are created as private). There is no undo button yet.'})) return;
+  const r = await api('/api/curate/approve', all ? {all: true} : {ids}).catch(() => null);
+  if (!r) return;
+  if (r.started) { toast(`${r.approved} approved, applying…`, {type: 'success'}); kick(); }
+  else toast('Already applying; the new approvals are picked up next run', {type: 'warning'});
+  window.onJobsDone = () => location.reload();
+}
+async function resume() {
+  const r = await api('/api/curate/apply').catch(() => null);
+  if (r && r.started) { kick(); window.onJobsDone = () => location.reload(); }
+}
+{% if applying %}window.onJobsDone = () => location.reload();{% endif %}
+function pendAll(on) { document.querySelectorAll('.psel').forEach(el => el.checked = on); }
+async function discard(all) {
+  const ids = [...document.querySelectorAll('.psel:checked')].map(el => +el.value);
+  if (!all && !ids.length) { toast('Select changes to discard', {type: 'warning'}); return; }
+  if (!await confirmDialog({title: all ? 'Discard all pending changes?' : `Discard ${ids.length} change(s)?`,
+      message: 'They will not be applied. You can propose them again later.', ok: 'Discard', danger: true})) return;
+  const r = await api('/api/curate/discard', all ? {all: true} : {ids}).catch(() => null);
+  if (r) { flash(`${r.discarded} discarded`, {type: 'success'}); location.reload(); }
+}
+</script>
+{% endblock %}

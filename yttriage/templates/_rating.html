@@ -1,0 +1,7 @@
+{# <option>s for a 0-10 channel rating select. selected: int or none (unrated). #}
+{% macro options(selected) -%}
+<option value="" {{ 'selected' if selected is none }}>Unrated</option>
+{%- for n in range(10, -1, -1) %}
+<option value="{{ n }}" {{ 'selected' if selected == n }}>{{ n }}{{ ' · always watch' if n == 10 else (' · mute' if n == 0 else '') }}</option>
+{%- endfor %}
+{%- endmacro %}

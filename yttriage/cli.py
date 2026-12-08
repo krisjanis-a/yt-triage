@@ -39,10 +39,17 @@ def main():
     h.add_argument("file")
     hs = sub.add_parser("sync-history", help="read recent watch history via yt-dlp (needs cookies file)")
     hs.add_argument("--limit", type=int, default=1000, help="newest N entries (0 = all yt-dlp can reach)")
+    sub.add_parser("enrich-history", help="look up length/description/tags of history videos (Data API, resumable)")
+    eh = sub.add_parser("embed-history", help="embed history videos for meaning search")
+    eh.add_argument("--limit", type=int)
     sub.add_parser("sync-subs", help="sync subscriptions from the connected YouTube account")
     a = sub.add_parser("add-channel", help="follow a channel (@handle, URL or UC id)")
     a.add_argument("url")
-    a.add_argument("--priority", default="normal", choices=["always", "normal", "mute"])
+    a.add_argument("--rating", type=int, choices=range(11), metavar="0-10",
+                   help="0 = auto-skip, 10 = auto-watch, 1-9 = hint for the AI (default: unrated)")
+    rc = sub.add_parser("rate-channel", help="rate a channel 0-10 (followed or not), or 'none' to clear")
+    rc.add_argument("channel_id", help="UC… channel id")
+    rc.add_argument("rating", choices=[*map(str, range(11)), "none"])
     sm = sub.add_parser("summarize", help="summarize one video and print the Markdown")
     sm.add_argument("video_id")
     e = sub.add_parser("embed", help="embed new/changed videos for semantic search")
@@ -108,10 +115,19 @@ def main():
             out = core.import_watch_history(conn, f.read())
     elif args.cmd == "sync-history":
         out = core.sync_watch_history(conn, cfg, args.limit or None)
+    elif args.cmd == "enrich-history":
+        out = core.enrich_history(conn, cfg, progress=lambda m: print(m, flush=True))
+    elif args.cmd == "embed-history":
+        from . import embed
+        out = embed.index_history(conn, cfg, progress=lambda m: print(m, flush=True), limit=args.limit)
     elif args.cmd == "sync-subs":
         out = core.sync_subscriptions(conn, cfg)
     elif args.cmd == "add-channel":
-        out = dict(zip(("id", "title"), core.add_channel(conn, cfg, args.url, args.priority)))
+        out = dict(zip(("id", "title"), core.add_channel(conn, cfg, args.url, args.rating)))
+    elif args.cmd == "rate-channel":
+        rating = None if args.rating == "none" else int(args.rating)
+        db.set_channel_rating(conn, args.channel_id, rating)
+        out = {"channel_id": args.channel_id, "rating": rating}
     elif args.cmd == "embed":
         from . import embed
         say = lambda m: print(m, flush=True)  # noqa: E731

@@ -18,7 +18,7 @@
 {% block main %}
 <div class="launcher">
   {% for name, a in apps.items() %}
-  <a class="tile" href="/apps/{{ name }}" title="{{ a.description }}">
+  <a class="tile" href="{{ a.href or '/apps/' ~ name }}" title="{{ a.description }}">
     <span class="ico">{{ (a.icon or generic_icon)|safe }}
       {% if counts_by_app.get(name) %}<span class="count" title="saved outputs">{{ counts_by_app[name] }}</span>{% endif %}</span>
     <span class="name">{{ a.title }}</span>

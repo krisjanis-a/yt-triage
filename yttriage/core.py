@@ -24,7 +24,10 @@ def http() -> httpx.Client:
 
 # ── channels ──
 
-def add_channel(conn, cfg: dict, url_or_id: str, priority: str = "normal") -> tuple[str, str]:
+def add_channel(conn, cfg: dict, url_or_id: str, rating: int | None = None) -> tuple[str, str]:
+    """Follow a channel; rating 0-10 (None = leave its current rating, or unrated)."""
+    if rating is not None and not db.RATING_MUTE <= int(rating) <= db.RATING_ALWAYS:
+        raise ValueError("rating must be 0-10")
     s = url_or_id.strip()
     m = re.search(r"(UC[\w-]{22})", s)
     if m:
@@ -40,10 +43,12 @@ def add_channel(conn, cfg: dict, url_or_id: str, priority: str = "normal") -> tu
             url = s if s.startswith("http") else f"https://www.youtube.com/@{s.lstrip('@')}"
             found = ytdlp.channel(url, cookies_path(cfg))
         cid, title = found
-    conn.execute("""INSERT INTO channels(id, title, priority, added_at) VALUES(?,?,?,?)
+    conn.execute("""INSERT INTO channels(id, title, added_at) VALUES(?,?,?)
                     ON CONFLICT(id) DO UPDATE SET title=CASE WHEN excluded.title<>'' THEN excluded.title ELSE title END""",
-                 (cid, title, priority, db.now()))
+                 (cid, title, db.now()))
     conn.commit()
+    if rating is not None:
+        db.set_channel_rating(conn, cid, rating)
     return cid, title
 
 
@@ -257,11 +262,17 @@ def import_watch_history(conn, data: bytes) -> dict:
                                  channel_title, origin, imported_at) VALUES(?,?,?,?,?,'takeout',?)""",
                               (r["video_id"], r["watched_at"], r["title"], r["channel_id"], r["channel_title"],
                                db.now())).rowcount
-    # a Takeout entry with a real time supersedes a timestamp-less yt-dlp entry for the same video
+    # a Takeout entry with a real time supersedes a timestamp-less yt-dlp entry for the same video; watched marks
+    # that came from that sync stamp (not set by hand) are cleared so _mark_watched refills them with the real time
+    conn.execute("""UPDATE videos SET watched_at=NULL WHERE watched_at IN (
+                        SELECT y.imported_at FROM watch_history y WHERE y.origin='ytdlp' AND y.watched_at=''
+                          AND y.video_id=videos.id
+                          AND y.video_id IN (SELECT video_id FROM watch_history WHERE origin='takeout'))""")
     conn.execute("""DELETE FROM watch_history WHERE origin='ytdlp' AND watched_at='' AND video_id IN
                     (SELECT video_id FROM watch_history WHERE origin='takeout')""")
     marked = _mark_watched(conn)
     conn.commit()
+    index_history(conn)
     return {"history": len(rows), "new": added, "marked_watched": marked}
 
 
@@ -283,24 +294,113 @@ def sync_watch_history(conn, cfg: dict, limit: int | None = 1000) -> dict:
         added += conn.execute("""INSERT OR IGNORE INTO watch_history(video_id, watched_at, title, channel_id,
                                  channel_title, origin, imported_at) VALUES(?, '', ?, ?, ?, 'ytdlp', ?)""",
                               (e["id"], e["title"], e["channel_id"], e["channel_title"], db.now())).rowcount
-    filled = _fill_history_channels(conn)
     marked = _mark_watched(conn)
     conn.commit()
-    return {"history": len(entries), "new": added, "marked_watched": marked, "channels_filled": filled}
+    out = {"history": len(entries), "new": added, "marked_watched": marked}
+    if youtube_api_key():  # details (incl. the channel yt-dlp doesn't give) for this sync's videos only
+        out["enrich"] = enrich_history(conn, cfg, ids=[e["id"] for e in entries])
+    else:
+        index_history(conn)
+    return out
 
 
-def _fill_history_channels(conn) -> int:
-    """yt-dlp history entries carry no channel; look it up with the API key (1 quota unit per 50 videos).
-    Without a key they stay empty until a Takeout import covers them."""
+HISTORY_DESC_CHARS = 5000  # stored per video; the search index gets a cleaned, shorter part
+
+
+def enrich_history(conn, cfg: dict, progress=None, ids: list[str] | None = None) -> dict:
+    """Data API details (length, description, tags, category; channel/title where history lacks them) for history
+    videos not looked up yet. 1 quota unit per 50 videos; saved per batch, so a run stopped by the daily quota
+    resumes where it left off. Videos the API doesn't return are stored as unavailable and never asked again."""
     key = youtube_api_key()
-    ids = [r[0] for r in conn.execute("SELECT DISTINCT video_id FROM watch_history WHERE channel_id=''")]
-    if not key or not ids:
-        return 0
+    if not key:
+        raise RuntimeError("Needs YOUTUBE_API_KEY in .env (see README)")
+    known = "SELECT video_id FROM history_meta"
+    if ids is None:
+        todo = [r[0] for r in conn.execute(
+            f"SELECT DISTINCT video_id FROM watch_history WHERE video_id NOT IN ({known}) ORDER BY video_id")]
+    else:
+        have = {r[0] for r in conn.execute(known)}
+        todo = sorted({i for i in ids if i not in have})
+    done = unavailable = 0
+    quota = False
     with http() as c:
-        meta = dataapi.videos(c, key, ids)
-    conn.executemany("UPDATE watch_history SET channel_id=?, channel_title=? WHERE video_id=? AND channel_id=''",
-                     [(m["channel_id"], m["channel_title"], m["id"]) for m in meta if m["channel_id"]])
-    return len(meta)
+        for i in range(0, len(todo), 50):
+            batch = todo[i:i + 50]
+            if progress:
+                progress(f"looking up history videos {i + 1:,}–{i + len(batch):,} of {len(todo):,}")
+            try:
+                meta = {m["id"]: m for m in dataapi.videos(c, key, batch)}
+            except dataapi.QuotaError:
+                quota = True
+                break
+            now = db.now()
+            for vid in batch:
+                m = meta.get(vid)
+                if not m:
+                    unavailable += 1
+                    conn.execute("INSERT OR REPLACE INTO history_meta(video_id, available, fetched_at) VALUES(?,0,?)",
+                                 (vid, now))
+                    continue
+                conn.execute("""INSERT OR REPLACE INTO history_meta(video_id, available, duration_s, published_at,
+                                category_id, tags, description, view_count, fetched_at) VALUES(?,1,?,?,?,?,?,?,?)""",
+                             (vid, m["duration_s"], m["published_at"], m["category_id"], json.dumps(m["tags"]),
+                              (m["description"] or "")[:HISTORY_DESC_CHARS], m["view_count"], now))
+                conn.execute("""UPDATE watch_history SET channel_id=?, channel_title=? WHERE video_id=? AND channel_id=''""",
+                             (m["channel_id"], m["channel_title"], vid))
+                conn.execute("""UPDATE watch_history SET title=? WHERE video_id=? AND (title='' OR title LIKE 'https://%')""",
+                             (m["title"], vid))
+            done += len(batch)
+            conn.commit()
+    index_history(conn)
+    remaining = conn.execute(f"SELECT count(DISTINCT video_id) FROM watch_history WHERE video_id NOT IN ({known})"
+                             ).fetchone()[0]
+    return {"history_enriched": done, "unavailable": unavailable, "remaining": remaining, "quota_exceeded": quota}
+
+
+def history_coverage(conn, model: str = "") -> dict:
+    r = conn.execute("""SELECT (SELECT count(DISTINCT video_id) FROM watch_history) AS videos,
+                               (SELECT count(*) FROM history_meta) AS looked_up,
+                               (SELECT count(*) FROM history_meta WHERE available=0) AS unavailable,
+                               (SELECT count(*) FROM history_embeddings WHERE model=?) AS embedded""", (model,)).fetchone()
+    return dict(r)
+
+
+def index_history(conn) -> int:
+    """Rebuild the history full-text index (one row per video). ~50k videos take well under a second."""
+    conn.execute("DELETE FROM history_fts")
+    rows = conn.execute("""SELECT h.video_id, max(CASE WHEN h.title LIKE 'https://%' THEN '' ELSE h.title END) AS title,
+                                  max(h.channel_title) AS channel_title, m.tags, m.description
+                           FROM watch_history h LEFT JOIN history_meta m ON m.video_id=h.video_id
+                           GROUP BY h.video_id""")  # URL-only titles: removed/private videos
+    conn.executemany("INSERT INTO history_fts(video_id, title, channel_title, description) VALUES(?,?,?,?)",
+                     ((r["video_id"], r["title"], r["channel_title"], history_doc_extra(r["tags"], r["description"]))
+                      for r in rows))
+    n = conn.execute("SELECT count(*) FROM history_fts").fetchone()[0]
+    conn.commit()
+    return n
+
+
+def history_doc_extra(tags_json: str | None, description: str | None, chars: int = 1000,
+                      tag_chars: int = 500) -> str:
+    """Tags + the top of the description without links: the part worth searching (and embedding)."""
+    tags = ", ".join(json.loads(tags_json or "[]"))[:tag_chars]
+    desc = re.sub(r"https?://\S+", "", description or "")
+    desc = re.sub(r"\n\s*\n+", "\n", desc).strip()[:chars]
+    return "\n".join(p for p in (tags, desc) if p)
+
+
+def fts_query(q: str) -> str:
+    """User text -> FTS5 query: every word must match, as a word prefix ("mine" finds "minecraft"),
+    any order, accents ignored. "quoted phrases" stay phrases."""
+    parts = []
+    for phrase, word in re.findall(r'"([^"]+)"|(\w+)', q):
+        if phrase:
+            words = re.findall(r"\w+", phrase)
+            if words:
+                parts.append('"' + " ".join(words) + '"')
+        else:
+            parts.append(f'"{word}"*')
+    return " ".join(parts)
 
 
 def history_stats(conn) -> dict:
@@ -420,3 +520,134 @@ def fetch_transcripts(conn, cfg: dict, verdict: str = "watch", source: str = "",
         if n < len(ids):
             time.sleep(delay_s)
     return {"fetched": ok, "failed": failed}
+
+
+# ── applying approved playlist changes (the only code that writes to YouTube) ──
+
+APPLY_LIMIT = 1000  # changes per run; the rest stay approved for the next run
+
+
+def _purge_video(conn, vid: str):
+    """Forget a deleted/private video that is in no other source (it can never be watched again)."""
+    for table in ("comments", "transcripts", "summaries", "embeddings", "chunks"):
+        conn.execute(f"DELETE FROM {table} WHERE video_id=?", (vid,))
+    conn.execute("DELETE FROM videos WHERE id=?", (vid,))
+
+
+def _resolve_targets(conn, client, rows) -> list[str]:
+    """Fill target_id for move/copy rows: local playlists table, then the account's playlists, else create one.
+    Returns the titles of playlists created."""
+    created, remote = [], None
+    for title in dict.fromkeys(r["target_title"] for r in rows if r["action"] != "remove" and not r["target_id"]):
+        local = conn.execute("SELECT id FROM playlists WHERE title=? COLLATE NOCASE AND id<>?",
+                             (title, db.WATCH_LATER)).fetchone()
+        pid = local["id"] if local else None
+        if not pid:
+            remote = client.my_playlists() if remote is None else remote
+            pid = next((p for t, p in remote.items() if t.lower() == title.lower()), None)
+        if not pid:
+            pid = client.create_playlist(title)
+            created.append(title)
+        conn.execute("""INSERT INTO playlists(id, title, url, item_count, imported_at) VALUES(?,?,?,0,?)
+                        ON CONFLICT(id) DO NOTHING""", (pid, title, f"https://www.youtube.com/playlist?list={pid}", db.now()))
+        conn.execute("""UPDATE pending_changes SET target_id=? WHERE target_title=? AND target_id=''
+                        AND status IN ('proposed','approved','failed')""", (pid, title))
+        conn.commit()
+    return created
+
+
+def _run_chunks(fn, playlist_id: str, rows: list, on_ok, on_fail):
+    """Call fn(playlist_id, ids) in chunks; when a chunk fails, retry its videos one by one."""
+    from .youtube import innertube
+    for i in range(0, len(rows), innertube.CHUNK):
+        chunk = rows[i:i + innertube.CHUNK]
+        try:
+            ok = fn(playlist_id, [r["video_id"] for r in chunk])
+        except innertube.SignedOut:
+            raise
+        except innertube.InnertubeError as e:
+            log.warning("chunk failed on %s: %s", playlist_id, e)
+            ok = False
+        if ok:
+            for r in chunk:
+                on_ok(r)
+            continue
+        for r in chunk:
+            try:
+                if fn(playlist_id, [r["video_id"]]):
+                    on_ok(r)
+                else:
+                    on_fail(r, "YouTube did not confirm the change")
+            except innertube.SignedOut:
+                raise
+            except innertube.InnertubeError as e:
+                on_fail(r, str(e))
+
+
+def apply_changes(conn, cfg: dict, progress=None, client=None) -> dict:
+    """Apply approved pending_changes on YouTube, then mirror each confirmed change in the local DB.
+    move = add to target, then remove from Watch Later; copy = add; remove = remove from Watch Later."""
+    from .youtube import innertube
+    rows = [dict(r) for r in conn.execute(
+        "SELECT * FROM pending_changes WHERE status='approved' ORDER BY id LIMIT ?", (APPLY_LIMIT,))]
+    if not rows:
+        return {"applied": 0, "failed": 0, "remaining": 0, "created": []}
+    own = client is None
+    client = client or innertube.Client(cookies_path(cfg))
+    stats = {"applied": 0, "failed": 0, "created": []}
+
+    def done(r):
+        conn.execute("UPDATE pending_changes SET status='done', step='', error=NULL, decided_at=? WHERE id=?",
+                     (db.now(), r["id"]))
+        stats["applied"] += 1
+
+    def fail(r, msg):
+        conn.execute("UPDATE pending_changes SET status='failed', error=?, decided_at=? WHERE id=?",
+                     (msg[:500], db.now(), r["id"]))
+        stats["failed"] += 1
+
+    try:
+        stats["created"] = _resolve_targets(conn, client, rows)
+        tid = {r["id"]: r["target_id"] for r in conn.execute(
+            f"SELECT id, target_id FROM pending_changes WHERE id IN ({','.join('?' * len(rows))})", [r["id"] for r in rows])}
+        for r in rows:
+            r["target_id"] = tid[r["id"]]
+
+        # 1. adds (copy, and moves not yet added)
+        to_remove = [r for r in rows if r["action"] == "remove" or (r["action"] == "move" and r["step"] == "added")]
+        adds = [r for r in rows if r["action"] == "copy" or (r["action"] == "move" and r["step"] != "added")]
+        for target in dict.fromkeys(r["target_id"] for r in adds):
+            group = [r for r in adds if r["target_id"] == target]
+
+            def added(r, target=target):
+                db.upsert_video(conn, r["video_id"], source=target)
+                conn.execute("UPDATE playlists SET item_count=item_count+1 WHERE id=?", (target,))
+                if r["action"] == "copy":
+                    done(r)
+                else:
+                    conn.execute("UPDATE pending_changes SET step='added' WHERE id=?", (r["id"],))
+                    to_remove.append(r)
+            _run_chunks(client.add, target, group, added, fail)
+            conn.commit()
+            if progress:
+                progress(f"{stats['applied']} applied, {stats['failed']} failed")
+
+        # 2. removals from Watch Later (removes, and moves whose add succeeded)
+        def removed(r):
+            conn.execute("DELETE FROM video_sources WHERE video_id=? AND source=?", (r["video_id"], db.WATCH_LATER))
+            conn.execute("UPDATE playlists SET item_count=max(item_count-1, 0) WHERE id=?", (db.WATCH_LATER,))
+            v = db.video(conn, r["video_id"])
+            if v and v["title"] in ("[Deleted video]", "[Private video]", "") and not db.sources_of(conn, r["video_id"]):
+                _purge_video(conn, r["video_id"])
+            done(r)
+
+        def remove_failed(r, msg):
+            fail(r, ("added to the playlist, but " if r["action"] == "move" else "") + "not removed from Watch Later: " + msg)
+        _run_chunks(client.remove, db.WATCH_LATER, to_remove, removed, remove_failed)
+        conn.commit()
+    finally:
+        conn.commit()
+        if own:
+            client.close()
+    stats["remaining"] = conn.execute("SELECT count(*) FROM pending_changes WHERE status='approved'").fetchone()[0]
+    return stats

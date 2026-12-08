@@ -211,7 +211,7 @@
 </header>
 <div class="shell">
 <nav class="guide" aria-label="Main">
-  {% for key, href, label in [('inbox','/','Inbox'),('saved','/?verdict=all&status=saved','Saved'),('channels','/channels','Channels'),('playlists','/playlists','Playlists'),('history','/history','History'),
+  {% for key, href, label in [('inbox','/','Videos'),('saved','/?verdict=all&status=saved','Saved'),('channels','/channels','Channels'),('playlists','/playlists','Playlists'),('history','/history','History'),
                               ('apps','/apps','Apps'),('chat','/chat','Chat'),('settings','/settings','Settings')] %}
     {% if key == 'apps' %}<hr class="full">{% endif %}
     <a href="{{ href }}" class="{{ 'on' if page==key or (key=='saved' and page=='inbox' and f is defined and f.status=='saved') }}">{{ icon(key) }}<span>{{ label }}</span>
@@ -225,7 +225,7 @@
       <span class="dot" style="background:{{ color }};{% if v=='untriaged' %}border:2px solid var(--muted){% endif %}"></span>{{ label }}
       {% if counts.get(v) %}<span class="n">{{ counts[v] }}</span>{% endif %}</a>
   {% endfor %}
-  <div class="foot full">Read-only towards YouTube.<br>Your library stays on this machine.</div>
+  <div class="foot full">Changes YouTube only when you approve it.<br>Your library stays on this machine.</div>
 </nav>
 <div class="content">
 <div id="ai-banner" {% if ai_on %}hidden{% endif %}>AI is switched off: no model requests, no MCP access.
@@ -285,6 +285,14 @@ async function api(url, body) {
     throw new Error(msg);
   }
   return data;
+}
+
+// ── channel rating (channels page + video page) ── '' = unrated, '0'..'10'
+async function rateChannel(id, value) {
+  const apply = await confirmDialog({title: 'Apply to existing videos too?', ok: 'Also existing', cancel: 'Only new videos',
+      message: "The new rating always applies to future videos. Re-triage this channel's unwatched videos now as well?"});
+  await api('/api/channels/' + id, {rating: value, apply});
+  if (apply) { await api('/api/triage'); kick(); }
 }
 
 // ── AI kill switch ──

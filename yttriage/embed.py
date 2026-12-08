@@ -165,7 +165,7 @@ def index(conn, cfg: dict, progress=None, limit: int | None = None) -> dict:
 # ── 4. search: query vector . every stored vector ──
 
 _cache: dict = {}  # {table: {"key": (model, count, last created_at), "ids": [...], "matrix": ndarray}}
-TABLE_KEY = {"embeddings": "video_id", "chunks": "id"}
+TABLE_KEY = {"embeddings": "video_id", "chunks": "id", "history_embeddings": "video_id"}
 
 
 def _matrix(conn, model: str, table: str = "embeddings") -> tuple[list, np.ndarray]:
@@ -394,3 +394,73 @@ def _vec_search(conn, cfg: dict, kind: str, q: np.ndarray, k: int, allowed: set[
         if take(rows) or kk >= min(total, VEC_K_MAX):
             return out
         kk = min(total, VEC_K_MAX, kk * 4)
+
+
+# ── 6. watch history (separate table: history videos are not in `videos` and never triaged) ──
+
+HISTORY_SQL = """SELECT h.video_id, max(CASE WHEN h.title LIKE 'https://%' THEN '' ELSE h.title END) AS title,
+                        max(h.channel_title) AS channel_title, m.tags, m.description, e.text_hash, e.model AS e_model
+                 FROM watch_history h LEFT JOIN history_meta m ON m.video_id=h.video_id
+                 LEFT JOIN history_embeddings e ON e.video_id=h.video_id GROUP BY h.video_id"""
+
+
+HISTORY_DESC_CHARS = 200  # (tags capped at 150 chars too) CPU cost grows steeply with length (measured with bge-small: title only ~180 docs/s,
+                          # +200 chars ~45/s, +600 chars ~12/s). Full-text search already covers 1,000 chars.
+
+
+def history_doc_text(r) -> str:
+    from .core import history_doc_extra
+    head = [r["title"], f"Channel: {r['channel_title']}" if r["channel_title"] else ""]
+    return "\n".join(p for p in (*head, history_doc_extra(r["tags"], r["description"], HISTORY_DESC_CHARS, 150)) if p)
+
+
+def index_history(conn, cfg: dict, progress=None, limit: int | None = None) -> dict:
+    """Embed history videos with no vector yet or whose text changed (e.g. details looked up since). Videos without
+    a title (removed/private, nothing known) are skipped: there is nothing to search by."""
+    llm.guard(cfg)
+    model = cfg["embed"]["model"]
+    todo = []
+    for r in conn.execute(HISTORY_SQL):
+        if not r["title"]:
+            continue
+        text = history_doc_text(r)
+        h = _hash(text)
+        if r["text_hash"] != h or r["e_model"] != model:
+            todo.append((r["video_id"], text, h))
+    if limit:
+        todo = todo[:limit]
+    if not todo:
+        return {"history_embedded": 0}
+    e = embedder(cfg)
+    step = 512
+    for i in range(0, len(todo), step):
+        llm.guard(cfg)
+        chunk = todo[i:i + step]
+        if progress:
+            progress(f"embedding history {i + 1:,}–{i + len(chunk):,} of {len(todo):,}")
+        vecs = _normalise(e.docs([t for _, t, _ in chunk]))
+        conn.executemany(
+            """INSERT INTO history_embeddings(video_id, model, dim, text_hash, vec, created_at) VALUES(?,?,?,?,?,?)
+               ON CONFLICT(video_id) DO UPDATE SET model=excluded.model, dim=excluded.dim,
+               text_hash=excluded.text_hash, vec=excluded.vec, created_at=excluded.created_at""",
+            [(vid, model, len(v), h, v.tobytes(), db.now()) for (vid, _, h), v in zip(chunk, vecs)])
+        conn.commit()
+    _cache.pop("history_embeddings", None)
+    return {"history_embedded": len(todo), "model": model}
+
+
+def search_history(conn, cfg: dict, query: str, allowed: set[str] | None = None,
+                   k: int = 200) -> list[tuple[str, float]]:
+    """[(video_id, similarity)] best first over history vectors (numpy; ~50k x 384 floats = 75 MB in memory)."""
+    llm.guard(cfg)
+    ids, m = _matrix(conn, cfg["embed"]["model"], "history_embeddings")
+    if not ids:
+        return []
+    scores = m @ _normalise(embedder(cfg).query(query))
+    out = []
+    for i in np.argsort(-scores):
+        if allowed is None or ids[i] in allowed:
+            out.append((ids[i], float(scores[i])))
+            if len(out) >= k:
+                break
+    return out

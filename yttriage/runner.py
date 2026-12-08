@@ -87,8 +87,26 @@ def _summary(r) -> tuple[str, str | None]:
     if "marked_watched" in r:
         parts.append(f"History: {_plural(r['history'], 'entry')}, {r['new']} new, "
                      f"{r['marked_watched']} tracked videos marked watched")
+    if "history_enriched" in r:
+        parts.append(f"History details: {r['history_enriched']:,} looked up, {r['unavailable']:,} unavailable, "
+                     f"{r['remaining']:,} left")
+        if r.get("quota_exceeded"):
+            warns.append(f"Daily YouTube API quota reached. Run it again tomorrow to continue ({r['remaining']:,} left).")
+    if "history_embedded" in r:
+        parts.append(f"{r['history_embedded']:,} history videos indexed for meaning search")
     if "output" in r:
         parts.append(f"Saved “{r.get('output_title', 'document')}” to Outputs")
+    if "applied" in r and "remaining" in r:
+        parts.append(f"YouTube: {_plural(r['applied'], 'change')} applied"
+                     + (f", playlist created: {', '.join(r['created'])}" if r.get("created") else ""))
+        if r.get("failed"):
+            warns.append(f"{_plural(r['failed'], 'change')} failed; see the Pending tab")
+        if r.get("remaining"):
+            warns.append(f"{r['remaining']} approved changes left for the next run")
+    if "matched" in r and "run" in r:
+        parts.append(f"Prompt filter: {r['matched']} of {_plural(r['candidates'], 'video')} match")
+        if r.get("failed_batches"):
+            warns.append(f"{r['failed_batches']} LLM batch(es) failed; those videos were not checked")
     if "items" in r:
         parts.append(f"{r.get('title') or 'Playlist'}: {_plural(r['items'], 'video')}, {r.get('new', 0)} new, "
                      f"{r.get('removed', 0)} removed")
@@ -170,7 +188,24 @@ def import_job(c, cfg, progress, url: str) -> dict:
 
 def history_job(c, cfg, progress, limit=1000) -> dict:
     progress("reading watch history")
-    return core.sync_watch_history(c, cfg, limit)
+    out = core.sync_watch_history(c, cfg, limit)
+    if c.execute("SELECT 1 FROM history_embeddings LIMIT 1").fetchone():  # meaning search in use: keep it current
+        try:
+            embed.index_history(c, cfg, progress)
+        except llm.LLMDisabled:
+            pass
+        except Exception as e:  # noqa: BLE001 - search index is secondary
+            log.warning("history embeddings: %s", e)
+    return out
+
+
+def history_enrich_job(c, cfg, progress) -> dict:
+    return core.enrich_history(c, cfg, progress)
+
+
+def history_embed_job(c, cfg, progress) -> dict:
+    progress("loading the embedding model")
+    return embed.index_history(c, cfg, progress)
 
 
 def summarize_job(c, cfg, progress, vid: str) -> dict:
@@ -187,6 +222,17 @@ def app_job(c, cfg, progress, name: str, params: dict) -> dict:
     progress(f"running {app.title}")
     title, md = app.run(c, cfg, params)
     return {"output": db.save_output(c, name, title, md, params), "output_title": title}
+
+
+def curate_prompt_job(c, cfg, progress, prompt: str, filters: dict) -> dict:
+    from . import curate
+    progress("asking the LLM")
+    return curate.prompt_filter(c, cfg, prompt, filters, progress)
+
+
+def apply_job(c, cfg, progress) -> dict:
+    progress("applying approved changes on YouTube")
+    return core.apply_changes(c, cfg, progress)
 
 
 def _maybe_sync_subscriptions(cfg):

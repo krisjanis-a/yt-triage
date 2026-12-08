@@ -56,6 +56,7 @@ def videos(client: httpx.Client, key: str, ids: list[str]) -> list[dict]:
                 "like_count": int(st["likeCount"]) if "likeCount" in st else None,
                 "comment_count": int(st["commentCount"]) if "commentCount" in st else None,
                 "tags": sn.get("tags", []),
+                "category_id": sn.get("categoryId", ""),
             })
     return out
 

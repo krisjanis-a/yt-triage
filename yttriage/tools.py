@@ -3,7 +3,8 @@
 Boundary: every function here reads or writes the LOCAL database only, except get_transcript, which asks the core
 to fetch public captions for one video, and semantic_search / search_transcripts, which embed the query text (locally by default, or via
 the configured embeddings endpoint). No function exposes cookies, tokens or API keys, opens a browser, or changes
-anything on YouTube. Changing what an LLM can do means changing this file and nothing else."""
+anything on YouTube: propose_changes only records a proposal in the local DB, which the user approves or discards
+in the app. Changing what an LLM can do means changing this file and nothing else."""
 import json
 from typing import Any
 
@@ -136,6 +137,8 @@ def get_video(conn, video_id: str) -> dict:
     d = _row(v)
     d["description"] = v["description"]
     d["sources"] = db.sources_of(conn, video_id)
+    if v["channel_id"] and (rating := db.channel_rating(conn, v["channel_id"])) is not None:
+        d["channel_rating"] = rating
     d.update(linkmod.extract(v["description"] or ""))
     d["top_comments"] = [{"likes": c["likes"], "text": c["text"]} for c in db.comments_of(conn, video_id, 15)]
     s = db.summary_of(conn, video_id)
@@ -167,6 +170,20 @@ def get_profile(conn) -> dict:
     return {"profile": db.profile(conn)}
 
 
+RATINGS_NOTE = ("The user's own 0-10 channel ratings. 0 = auto-skip and 10 = auto-watch (decided by rule); 1-9 = their "
+                "trust in the channel's quality, to weigh when triaging (the video itself still decides). Channels not "
+                "listed are unrated. Read-only: only the user changes ratings, in the app.")
+
+
+def get_channel_ratings(conn) -> dict:
+    rows = conn.execute("""SELECT cr.channel_id, cr.rating,
+                                  coalesce(nullif(ch.title, ''), (SELECT v.channel_title FROM videos v
+                                           WHERE v.channel_id=cr.channel_id AND v.channel_title<>'' LIMIT 1), '') AS channel
+                           FROM channel_ratings cr LEFT JOIN channels ch ON ch.id=cr.channel_id
+                           ORDER BY cr.rating DESC, channel COLLATE NOCASE""").fetchall()
+    return {"ratings": [dict(r) for r in rows], "note": RATINGS_NOTE}
+
+
 def set_triage(conn, items: list[dict]) -> dict:
     done = []
     for it in items:
@@ -196,6 +213,27 @@ def save_summary(conn, video_id: str, markdown: str, model: str = "mcp") -> dict
 def save_output(conn, title: str, markdown: str, app: str = "chat") -> dict:
     oid = db.save_output(conn, app, title, markdown)
     return {"saved": oid, "path": f"/outputs/{oid}"}
+
+
+def propose_changes(conn, video_ids: list[str], action: str, target_playlist: str = "", reason: str = "",
+                    by: str = "chat") -> dict:
+    """Propose Watch Later changes for the user to review (local only; YouTube is untouched until they approve)."""
+    from . import curate
+    try:
+        out = curate.propose(conn, list(video_ids)[:1000], action, target_playlist,
+                             {v: reason for v in video_ids}, by)
+    except ValueError as e:
+        return {"error": str(e)}
+    return {**out, "note": "Proposals wait on the Watch Later curator page (Apps → Watch Later curator → Pending); "
+                           "nothing changes on YouTube until the user approves."}
+
+
+def list_pending_changes(conn) -> dict:
+    from . import curate
+    rows = curate.pending(conn)
+    return {"pending": [{"video_id": r["video_id"], "title": r["title"], "action": r["action"],
+                         "target_playlist": r["target_title"], "status": r["status"], "reason": r["reason"]}
+                        for r in rows[:500]], "total": len(rows)}
 
 
 # ── Anthropic tool definitions for the built-in chat (same functions, same boundary) ──
@@ -237,6 +275,20 @@ CHAT_TOOLS = [
      "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
     {"name": "get_profile", "description": "The user's interest profile used for triage.",
      "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
+    {"name": "get_channel_ratings", "description": "The user's own 0-10 channel ratings (read-only; unlisted = unrated).",
+     "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
+    {"name": "propose_changes", "description": "Propose changes to the user's Watch Later for them to review "
+     "and approve in the app: remove (from Watch Later), move (to target_playlist, then out of Watch Later) or copy "
+     "(to target_playlist). Only videos in Watch Later; a missing playlist is created when applied (e.g. "
+     "'yt-purgatory'). Nothing changes on YouTube until the user approves. Confirm the list with the user first.",
+     "input_schema": {"type": "object", "properties": {
+         "video_ids": {"type": "array", "items": {"type": "string"}},
+         "action": {"type": "string", "enum": ["remove", "move", "copy"]},
+         "target_playlist": {"type": "string", "description": "playlist title for move/copy"},
+         "reason": {"type": "string", "description": "why, shown next to each proposal"}},
+         "required": ["video_ids", "action"], "additionalProperties": False}},
+    {"name": "list_pending_changes", "description": "Watch Later changes proposed and not yet applied or discarded.",
+     "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
     {"name": "save_output", "description": "Save a Markdown document (plan, notes, list) to the user's Outputs.",
      "input_schema": {"type": "object", "properties": {"title": {"type": "string"}, "markdown": {"type": "string"}},
                       "required": ["title", "markdown"], "additionalProperties": False}},
@@ -259,6 +311,13 @@ def call_chat_tool(conn, cfg: dict, name: str, args: dict) -> dict:
             return list_playlists(conn)
         case "get_profile":
             return get_profile(conn)
+        case "get_channel_ratings":
+            return get_channel_ratings(conn)
+        case "propose_changes":
+            return propose_changes(conn, args["video_ids"], args["action"], args.get("target_playlist", ""),
+                                   args.get("reason", ""), "chat")
+        case "list_pending_changes":
+            return list_pending_changes(conn)
         case "save_output":
             return save_output(conn, args["title"], args["markdown"], "chat")
     return {"error": f"unknown tool {name}"}

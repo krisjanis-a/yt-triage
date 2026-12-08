@@ -65,6 +65,18 @@ Stored in its own table and **not** added to the triage queue (no LLM cost). Vid
 - **Sync** (recent ~1,000 entries, no times; new entries get the sync time): reads `:ythistory` with the cookies
   file. Needs the `LOGIN_INFO` cookie in the export (Watch Later works without it, history does not).
 
+The **History** page searches it all:
+- **Text** search (SQLite FTS5): title, channel, tags and description; words in any order, word prefixes, accents
+  ignored, "quoted phrases"; ranked by match (title counts most). Falls back to substring matching.
+- **Meaning** search: local embeddings (same model as video search) of title, channel, tags and the top of the
+  description; finds "guy restoring an old boat" without those words. Counts as AI for the kill switch.
+- Filters: date range, a month-by-month timeline (click to narrow; it follows the search, so it shows *when* you
+  watched a topic), channel, length.
+- Setup (Sources & indexing panel, or CLI), once: **Look up details** (`enrich-history`: Data API, 1 unit per 50
+  videos, ~1,000 units for 50k; resumes if the daily quota runs out; removed/private videos are remembered as
+  unavailable) and **Index for meaning search** (`embed-history`: CPU, ~45 videos/s here, so ~20 min for 50k).
+  Later syncs look up and index only the new videos.
+
 ### Cookies (Watch Later and private playlists)
 YouTube offers no API for Watch Later, so yt-dlp reads it with your login cookies. Chrome/Edge encrypt their cookie
 store in a way that tools running in WSL can't read, so export a file instead:
@@ -83,8 +95,10 @@ MCP server:
 
 - **Can:** search and read the local library (metadata, comments, summaries), fetch a transcript of one video
   (through the core), store verdicts/summaries/outputs, mark videos as saved/done/hidden locally.
-- **Cannot:** see cookies or API keys, open a browser, browse the web, call YouTube APIs, or change anything on your
-  YouTube account. The app itself is read-only towards YouTube (API key = public data; cookies = read Watch Later).
+  Propose Watch Later changes (`propose_changes`): they only land in the local pending list for you to approve.
+- **Cannot:** see cookies or API keys, open a browser, browse the web, call YouTube APIs, approve a change, or change
+  anything on your YouTube account. The app itself changes YouTube only for changes you approve on the Watch Later
+  curator's Pending tab (see "Changing Watch Later and playlists" below).
 
 Video titles, descriptions, transcripts and comments are third-party text. Every prompt marks them as data, and
 model output is sanitized before it is shown.
@@ -162,18 +176,41 @@ results. Each one reads the local library (and may call the LLM) and saves a Mar
 - **Learning plan / guide:** orders a themed playlist into stages with practice tasks.
 - **Watch Later cleanup:** what to drop from Watch Later, duplicates, deleted videos, hours saved (no LLM).
 - **Subscription digest:** what's new, grouped by verdict (no LLM).
+- **Watch Later curator** (`/curate`): filter Watch Later by keywords (title, tags, channel, topics, optionally
+  description), triage topic, meaning ("similar to"), verdict, channel rating, age, length or unavailable
+  (deleted/private), plus an optional LLM prompt filter that checks the current result (up to 600 videos) or the
+  300 best search matches. Tick videos and choose **remove from Watch Later**, **move to playlist** (default
+  `yt-purgatory`) or **copy to playlist**; they go to the **Pending** tab, where **Approve** applies them on YouTube.
+  The **Done** tab logs every applied change.
 
 To add one: create `apps/<name>.py` with `APP = App(name, title, description, fields, run, icon=...)` (icon: inline
 SVG, viewBox `0 0 48 48`) where
 `run(conn, cfg, params) -> (title, markdown)`, and add it to `MODULES` in `apps/__init__.py`. Use `db`/`tools` for data
 and `llm.get(cfg)` for the model. Apps don't import `core`: going through the core keeps YouTube access in one place.
 
+## Changing Watch Later and playlists
+Approved changes are applied by `yttriage/youtube/innertube.py` through youtube.com's own internal API, signed in with
+`data/cookies.txt`. It is not an official API, so YouTube can break it without notice. The official Data API can't
+change Watch Later at all and allows only about 200 playlist inserts a day.
+- **Order:** moves add to the target playlist first and remove from Watch Later only after the add succeeded. A move
+  that was added but not removed is retried as a removal only, so it is never added twice.
+- **Missing playlists** (e.g. `yt-purgatory`) are created as private.
+- **Local library:** each confirmed change is mirrored in the DB right away. Removed deleted/private videos that are in
+  no other playlist are dropped from the library.
+- **Brand accounts:** the changes go to the channel the cookies have selected (the one you were using when you exported
+  them), same as the Watch Later import.
+- **Pace:** about one request per 25 videos, 1 s apart; up to 1,000 changes per run (the rest stay approved: Resume).
+- **Cookies expire:** when YouTube signs them out, the run stops with "export cookies.txt again". Exported cookies
+  last longest when exported from a private/incognito window that you close right after exporting, so the browser
+  never rotates that session.
+
 ## Commands
 - `yttriage run [--no-scheduler]`: web UI plus background polling
 - `yttriage poll` · `yttriage triage [--limit N]`
 - `yttriage import-wl` · `yttriage import-playlist <url>` · `yttriage import-subs subscriptions.csv`
 - `yttriage import-history watch-history.json|takeout.zip` · `yttriage sync-history [--limit 1000]`
-- `yttriage add-channel @handle [--priority always|normal|mute]`
+- `yttriage enrich-history` · `yttriage embed-history [--limit N]`
+- `yttriage add-channel @handle [--rating 0-10]` · `yttriage rate-channel UC… 0-10|none` (0 = auto-skip, 10 = auto-watch, 1–9 = hint for the AI)
 - `yttriage summarize <video_id>` (prints Markdown)
 - `yttriage embed [--limit N]` · `yttriage search "query" [-k 15] [--status all] [-m hybrid|vector|keyword] [--no-rerank] [-t [--video=ID]]`
 - `yttriage fetch-transcripts [--verdict watch] [--source WL] [--limit 20] [--delay 5]`

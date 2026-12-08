@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_rating.html" as rating %}
 {% block title %}Channels · yt-triage{% endblock %}
 {% block style %}
   .page-h { display:flex; align-items:flex-end; gap:12px; margin:4px 0 16px; flex-wrap:wrap; }
@@ -82,7 +83,7 @@
 
 <div class="addbar">
   <input id="url" placeholder="@handle, channel URL or UC… id" onkeydown="if(event.key==='Enter')add()">
-  <select id="pri" title="priority"><option value="normal">Normal</option><option value="always">Always watch</option><option value="mute">Mute</option></select>
+  <select id="rating" title="Channel rating 0-10">{{ rating.options(none) }}</select>
   <button class="primary" onclick="add()">Add channel</button>
   {% if not google.connected %}
   <span class="spacer"></span>
@@ -90,8 +91,9 @@
     Or import subscriptions.csv (Takeout) / OPML: <input type="file" id="file" accept=".csv,.opml,.xml" onchange="imp()"></label>
   {% endif %}
 </div>
-<p class="muted small legend"><b>Always</b> = every new video goes to Watch without an LLM call ·
-  <b>Normal</b> = triaged by the AI · <b>Mute</b> = still collected, auto-skipped.</p>
+<p class="muted small legend">Channel rating: <b>10</b> = every new video goes to Watch without an LLM call ·
+  <b>1–9</b> = triaged by the AI, which weighs your rating · <b>Unrated</b> = triaged by the AI alone ·
+  <b>0</b> = still collected, auto-skipped. You can also rate channels you don't follow from a video's page.</p>
 
 {% if rows %}
 <div class="ctools">
@@ -102,7 +104,7 @@
 {% endif %}
 {% for c in rows %}
 {% set tot = (c.n_watch or 0) + (c.n_summary or 0) + (c.n_skip or 0) %}
-<div class="ch {{ 'muted-ch' if c.priority == 'mute' }}" data-name="{{ (c.title or c.id)|lower }}">
+<div class="ch {{ 'muted-ch' if c.rating == 0 }}" data-name="{{ (c.title or c.id)|lower }}">
   <a href="https://www.youtube.com/channel/{{ c.id }}" target="_blank" rel="noopener" tabindex="-1">
     {% if c.thumb %}<img class="av" src="{{ c.thumb }}" alt="" loading="lazy" referrerpolicy="no-referrer">
     {% else %}<span class="av" style="background:hsl({{ ((c.title or '?')|length * 47) % 360 }} 45% 45%)">{{ (c.title or '?')[:1]|upper }}</span>{% endif %}</a>
@@ -123,10 +125,10 @@
     {% if c.last_error %}<div class="err">{{ c.last_error[:120] }}</div>{% endif %}
   </div>
   <div class="ctrl">
-    <select onchange="pri('{{ c.id }}', this.value)" title="priority">
-      {% for p, label in [('always','Always watch'),('normal','Normal'),('mute','Mute')] %}<option value="{{ p }}" {{ 'selected' if c.priority==p }}>{{ label }}</option>{% endfor %}
+    <select onchange="rateChannel('{{ c.id }}', this.value).then(() => this.closest('.ch').classList.toggle('muted-ch', this.value === '0'))" title="Channel rating 0-10">
+      {{ rating.options(c.rating) }}
     </select>
-    {% if c.origin == 'youtube' %}<span class="synced" title="Synced from your YouTube subscriptions. To stop following, unsubscribe on YouTube (the next sync removes it) or set it to mute here.">
+    {% if c.origin == 'youtube' %}<span class="synced" title="Synced from your YouTube subscriptions. To stop following, unsubscribe on YouTube (the next sync removes it) or rate it 0 here.">
       <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>Synced</span>
     {% else %}<button class="ghost" onclick="del('{{ c.id }}', this)">Remove</button>{% endif %}
   </div>
@@ -138,7 +140,7 @@
 {% block script %}
 <script>
 async function add() {
-  const r = await api('/api/channels', {url: document.getElementById('url').value, priority: document.getElementById('pri').value});
+  const r = await api('/api/channels', {url: document.getElementById('url').value, rating: document.getElementById('rating').value});
   location.reload();
 }
 async function imp() {
@@ -149,12 +151,6 @@ async function imp() {
   const r = await res.json().catch(() => ({}));
   if (!res.ok) return toast(typeof r.detail === 'string' ? r.detail : `Import failed (${res.status})`, {type: 'error', title: 'Import failed'});
   flash(`Press "Check now" to fetch their latest videos.`, {type: 'success', title: `Added ${r.added} channels`}); location.reload();
-}
-async function pri(id, p) {
-  const apply = await confirmDialog({title: 'Apply to existing videos too?', ok: 'Also existing', cancel: 'Only new videos',
-      message: "The new priority always applies to future videos. Re-triage this channel's unwatched videos now as well?"});
-  await api('/api/channels/' + id, {priority: p, apply});
-  if (apply) { await api('/api/triage'); kick(); }
 }
 async function syncNow(btn) {
   btn.disabled = true;
