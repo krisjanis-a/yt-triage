@@ -203,13 +203,13 @@ function VideoCard({ v, selected, thumbs, filters, plTitle, onSelect, onWatch, o
           {v.duration_s ? <span className="len-meta"><span className="sep" />{dur(v.duration_s)}</span> : null}
           {v.published_at && <><span className="sep" /><span title={v.published_at.slice(0, 10)}>{ago(v.published_at)}</span></>}
           {v.sources.map((src) => {
-            const label = src === 'sub' ? 'Subscription' : plTitle[src] ?? src;
+            const label = src === 'sub' ? 'Subscription' : src === 'history' ? 'Watch History' : plTitle[src] ?? src;
             return (
               <span key={src}>
                 <span className="sep" />
                 <Link className="src" title={`Only show videos from ${label}`}
                   to={`/?verdict=${filters.verdict}&show=${filters.show}&source=${encodeURIComponent(src)}`}>
-                  <Icon name={src === 'sub' ? 'sub' : src === 'WL' ? 'wl' : 'pl'} className="" />{label}
+                  <Icon name={src === 'sub' ? 'sub' : src === 'WL' ? 'wl' : src === 'history' ? 'history' : 'pl'} className="" />{label}
                 </Link>
               </span>
             );

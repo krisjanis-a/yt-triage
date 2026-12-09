@@ -95,7 +95,7 @@ function VideoView({ d }: { d: VideoDetail }) {
                 v.duration_s ? dur(v.duration_s) : null,
                 v.view_count ? `${num(v.view_count)} views` : null,
                 v.published_at ? <span title={v.published_at.slice(0, 10)}>{ago(v.published_at)}</span> : null,
-                d.sources.length ? `from ${d.sources.map((s) => (s === 'sub' ? 'subscriptions' : s === 'WL' ? 'Watch Later' : s)).join(', ')}` : null,
+                d.sources.length ? `from ${d.sources.map((s) => (s === 'sub' ? 'subscriptions' : s === 'WL' ? 'Watch Later' : s === 'history' ? 'Watch History' : s)).join(', ')}` : null,
                 v.watched_at ? `✓ watched ${v.watched_at.slice(0, 10)}` : null,
                 hidden ? 'hidden' : null,
               ]}</Dots>

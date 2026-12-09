@@ -24,15 +24,18 @@ export function RatingOptions({ kind = 'channel' }: { kind?: 'channel' | 'video'
   );
 }
 
-/** Your 0-10 rating of one video, saved on change (no prompt; it does not re-triage anything). */
+/** Your 0-10 rating of one video, saved on change (no prompt; it does not re-triage anything).
+ *  save: how to store it ('' = clear); the default updates a tracked video. */
 export function VideoRatingSelect({
   videoId,
   rating,
   onSaved,
+  save = (v) => post(`/api/video/${encodeURIComponent(videoId)}`, { user_rating: v }),
 }: {
   videoId: string;
   rating: number | null;
   onSaved?: (rating: number | null) => void;
+  save?: (value: string) => Promise<unknown>;
 }) {
   const stored = rating === null ? '' : String(rating);
   const [value, setValue] = useState(stored);
@@ -45,7 +48,7 @@ export function VideoRatingSelect({
   const change = async (next: string) => {
     setValue(next);
     try {
-      await post(`/api/video/${encodeURIComponent(videoId)}`, { user_rating: next });
+      await save(next);
     } catch (e) {
       toast((e as Error).message, { type: 'error', title: 'Rating not saved' });
       setValue(saved);

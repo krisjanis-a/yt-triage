@@ -382,6 +382,32 @@ def history_stats(conn) -> dict:
     return dict(r)
 
 
+# a history entry of a removed/private video: Takeout has no title (or only the URL), or the API returned nothing.
+# Use with watch_history h LEFT JOIN history_meta hm. Such videos stay in the stats but are not listed or tracked.
+HISTORY_AVAILABLE_SQL = "(h.title<>'' AND h.title NOT LIKE 'https://%' AND coalesce(hm.available, 1)=1)"
+
+
+def track_history_video(conn, vid: str) -> bool:
+    """Add a watch-history video to yt-triage (untriaged, marked watched, source History). No commit.
+    Returns True if it was added, False if already tracked. LookupError: not in the history; ValueError: unavailable."""
+    h = conn.execute(f"""SELECT max(h.title) AS title, max(h.channel_id) AS channel_id,
+                                max(h.channel_title) AS channel_title, max(hm.duration_s) AS duration_s,
+                                max(CASE WHEN h.watched_at<>'' THEN h.watched_at ELSE h.imported_at END) AS at,
+                                min({HISTORY_AVAILABLE_SQL}) AS ok
+                         FROM watch_history h LEFT JOIN history_meta hm ON hm.video_id=h.video_id
+                         WHERE h.video_id=?""", (vid,)).fetchone()
+    if h["at"] is None:
+        raise LookupError("Not in your watch history")
+    if db.video(conn, vid) is not None:
+        return False
+    if not h["ok"]:
+        raise ValueError("This video is unavailable (removed or private)")
+    db.upsert_video(conn, vid, source=db.HISTORY, title=h["title"], channel_id=h["channel_id"],
+                    channel_title=h["channel_title"], duration_s=h["duration_s"], meta_source="history")
+    conn.execute("UPDATE videos SET watched_at=coalesce(watched_at, ?) WHERE id=?", (h["at"], vid))
+    return True
+
+
 # ── enrichment: exact metadata + top comments ──
 
 def enrich(conn, cfg: dict, video_ids: list[str], comments: bool = True) -> dict:

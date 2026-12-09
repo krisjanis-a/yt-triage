@@ -2,11 +2,11 @@
 import calendar
 from datetime import date, datetime, timedelta, timezone
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, File, HTTPException, Query, UploadFile
 
 from .. import core, db, llm, runner
 from ..config import cookies_path, load_config, youtube_api_key
-from .deps import conn, rows
+from .deps import conn, parse_rating, rows
 
 router = APIRouter(tags=["history"])
 
@@ -56,7 +56,8 @@ def history(q: str = "", channel: str = "", start: str = "", end: str = "", orde
             core.index_history(c)  # first use after an upgrade: build the index once
 
         # filters: (sql, args) pieces; the timeline uses all but the date range
-        filt: list[tuple[str, list]] = []
+        # removed/private videos are never listed (they stay in the stats and coverage counts)
+        filt: list[tuple[str, list]] = [(core.HISTORY_AVAILABLE_SQL, [])]
         if channel:
             filt.append(("h.channel_id=?", [channel]))
         if length:
@@ -94,8 +95,6 @@ def history(q: str = "", channel: str = "", start: str = "", end: str = "", orde
                 filt.append(("(h.title LIKE ? OR h.channel_title LIKE ?)", [f"%{q}%"] * 2))
         elif q and mode == "meaning":
             def allowed(parts):
-                if not parts:
-                    return None
                 w, a = where(parts)
                 return {r[0] for r in c.execute(f"SELECT DISTINCT h.video_id {FROM} WHERE {w}", a)}
             try:
@@ -133,7 +132,7 @@ def history(q: str = "", channel: str = "", start: str = "", end: str = "", orde
         total = c.execute(f"{cte}SELECT count(DISTINCT h.video_id) {FROM} {join} WHERE {w}", args).fetchone()[0]
         sel = f"""{cte}SELECT h.video_id, max(h.title) AS title, max(h.channel_id) AS channel_id,
                    max(h.channel_title) AS channel_title, max({H_AT}) AS at, max(h.watched_at<>'') AS exact,
-                   count(*) AS times, v.id IS NOT NULL AS tracked, v.verdict, v.score,
+                   count(*) AS times, v.id IS NOT NULL AS tracked, v.verdict, v.score, v.user_rating,
                    coalesce(v.duration_s, hm.duration_s) AS duration_s, hm.available
             {FROM} LEFT JOIN videos v ON v.id=h.video_id {join} WHERE {w} GROUP BY h.video_id"""
         if hits is not None:  # meaning: rank in Python by similarity (or by date if asked), then page
@@ -208,20 +207,38 @@ async def import_history(file: UploadFile = File(...)):
             raise HTTPException(400, str(e))
 
 
+def _track(c, vid: str) -> bool:
+    try:
+        return core.track_history_video(c, vid)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @router.post("/history/{vid}/track")
 def history_track(vid: str):
-    """Add a history video to yt-triage (untriaged, marked watched) so it can be triaged/summarized like any other."""
+    """Add a history video to yt-triage (untriaged, marked watched, source History) to triage/summarize it."""
     with conn() as c:
-        h = c.execute("""SELECT max(title) AS title, max(channel_id) AS channel_id, max(channel_title) AS channel_title,
-                         max(CASE WHEN watched_at<>'' THEN watched_at ELSE imported_at END) AS at
-                         FROM watch_history WHERE video_id=?""", (vid,)).fetchone()
-        if h["at"] is None:
-            raise HTTPException(404, "Not in your watch history")
-        db.upsert_video(c, vid, title=h["title"], channel_id=h["channel_id"], channel_title=h["channel_title"],
-                        meta_source="history")
-        c.execute("UPDATE videos SET watched_at=coalesce(watched_at, ?) WHERE id=?", (h["at"], vid))
+        added = _track(c, vid)
         c.commit()
-    return {"ok": True}
+    return {"ok": True, "added": added}
+
+
+@router.post("/history/{vid}/rate")
+def history_rate(vid: str, body: dict = Body(...)):
+    """Rate a history video 0-10 ('' / None clears). Rating an untracked video adds it to yt-triage first;
+    clearing never adds one."""
+    rating = parse_rating(body.get("user_rating"))
+    with conn() as c:
+        added = False
+        if rating is not None:
+            added = _track(c, vid)
+        elif db.video(c, vid) is None:
+            return {"ok": True, "added": False}
+        c.execute("UPDATE videos SET user_rating=? WHERE id=?", (rating, vid))
+        c.commit()
+    return {"ok": True, "added": added}
 
 
 @router.post("/history/enrich")

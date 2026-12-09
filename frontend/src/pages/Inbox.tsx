@@ -92,6 +92,7 @@ export function InboxPage() {
           <select value={f.source} onChange={(e) => set({ source: e.target.value })}>
             <option value="">All sources</option>
             <option value="sub">Subscriptions</option>
+            <option value="history">Watch History</option>
             {sources.map((s) => (
               <option key={s.id} value={s.id}>{s.title} ({s.item_count ?? 0})</option>
             ))}

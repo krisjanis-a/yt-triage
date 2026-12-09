@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS channel_avatars (  -- avatar URL cache for channels y
 );
 CREATE TABLE IF NOT EXISTS video_sources (
     video_id TEXT NOT NULL,
-    source TEXT NOT NULL,                 -- sub | playlist id (WL = Watch Later)
+    source TEXT NOT NULL,                 -- sub | history | playlist id (WL = Watch Later)
     position INTEGER,
     added_at TEXT NOT NULL,
     PRIMARY KEY (video_id, source)
@@ -259,6 +259,7 @@ VERDICTS = ["watch", "summary", "skip"]
 STATUSES = ["new", "hidden"]
 RATING_MUTE, RATING_ALWAYS = 0, 10  # the two channel ratings triage decides by rule, without the AI
 WATCH_LATER = "WL"
+HISTORY = "history"  # source of videos added from the History page (by rating them or "Add to yt-triage")
 
 DEFAULT_PROFILE = """\
 # What I want from YouTube

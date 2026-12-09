@@ -2,10 +2,11 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 
 import { post, upload } from '../api/client';
-import { useHistory } from '../api/queries';
+import { keys, queryClient, useHistory } from '../api/queries';
 import type { HistoryData, HistoryRow } from '../api/types';
 import { LayoutToggle } from '../components/LayoutToggle';
-import { Async, useTitle } from '../components/ui';
+import { VideoRatingSelect } from '../components/RatingSelect';
+import { Async, Score, useTitle, VerdictBadge } from '../components/ui';
 import { dur, localdate, num, ytThumb } from '../lib/format';
 import { kick } from '../lib/jobs';
 import { LAYOUTS, usePref, useThumbs } from '../lib/prefs';
@@ -187,27 +188,44 @@ function Timeline({ d, url, filtered }: { d: HistoryData; url: ReturnType<typeof
   );
 }
 
-const VERDICT_CLS: Record<string, string> = { watch: 'v-watch', summary: 'v-summary', skip: 'v-skip' };
-
+/** One watched video. Ratings work on any of them: rating one that isn't in yt-triage yet adds it (source History).
+ *  Removed/private videos are not listed (the server leaves them out). */
 function HistoryItem({ r, url }: { r: HistoryRow; url: ReturnType<typeof makeUrl> }) {
   const [thumbs] = useThumbs();
   const [tracked, setTracked] = useState(r.tracked);
+  const [rating, setRating] = useState(r.user_rating);
+  const [server, setServer] = useState(r);
+  if (server !== r) {  // refetched row: take the server's values
+    setServer(r);
+    setTracked(r.tracked);
+    setRating(r.user_rating);
+  }
   const yt = `https://www.youtube.com/watch?v=${r.video_id}`;
-  const unavailable = !r.title || r.title.startsWith('https://');
+  const path = `/api/history/${encodeURIComponent(r.video_id)}`;
+
+  /** the video is in yt-triage now: the Feed, its counts and the history list are out of date */
+  const added = () => {
+    setTracked(true);
+    void queryClient.invalidateQueries({ queryKey: keys.state });
+    void queryClient.invalidateQueries({ queryKey: ['videos'] });
+    void queryClient.invalidateQueries({ queryKey: ['history'], refetchType: 'none' });  // no re-render under the cursor
+    toast('Added to yt-triage (source: Watch History). It will be triaged with the next batch.', { type: 'success' });
+  };
   const track = async () => {
     try {
-      await post(`/api/history/${encodeURIComponent(r.video_id)}/track`);
-      setTracked(true);
-      toast('Added. It will be triaged with the next batch.', { type: 'success' });
+      if ((await post<{ added: boolean }>(`${path}/track`)).added) added();
+      else setTracked(true);
     } catch (e) {
       toast((e as Error).message, { type: 'error' });
     }
   };
-  const title = unavailable
-    ? <span className="muted" title="Takeout has no title for it: usually removed or private">Unavailable video</span>
-    : r.title;
+  const rate = async (value: string) => {
+    const res = await post<{ added: boolean }>(`${path}/rate`, { user_rating: value });
+    if (res.added) added();
+  };
+
   const videoLink = (children: ReactNode, className?: string) =>
-    r.tracked
+    tracked
       ? <Link className={className} to={`/video/${r.video_id}`}>{children}</Link>
       : <a className={className} href={yt} target="_blank" rel="noopener">{children}</a>;
   return (
@@ -217,7 +235,7 @@ function HistoryItem({ r, url }: { r: HistoryRow; url: ReturnType<typeof makeUrl
         {r.duration_s ? <span className="len">{dur(r.duration_s)}</span> : null}
       </>, 'thumb')}
       <div className="body">
-        <h3>{videoLink(title)}</h3>
+        <h3>{videoLink(r.title)}</h3>
         <div className="meta">
           {r.channel_id
             ? <Link to={url({ channel: r.channel_id })} title="Only this channel (keeps search and dates)">{r.channel_title || r.channel_id}</Link>
@@ -228,13 +246,18 @@ function HistoryItem({ r, url }: { r: HistoryRow; url: ReturnType<typeof makeUrl
           {r.times > 1 && <><span className="sep" />watched {r.times}×</>}
         </div>
         <div className="acts">
-          {tracked ? (
-            r.verdict
-              ? <span className={`badge ${VERDICT_CLS[r.verdict]}`}>{r.verdict}{r.score !== null && ` ${r.score}`}</span>
-              : <span className="badge">in yt-triage · not triaged</span>
-          ) : (
+          {tracked && (r.verdict
+            ? <span className="verdict"><VerdictBadge v={r.verdict} /> <Score s={r.score} title="triage score" /></span>
+            : <span className="badge">not triaged yet</span>)}
+          {tracked
+            ? <Link className="btn" to={`/video/${r.video_id}`}>Details</Link>
+            : <a className="btn" href={yt} target="_blank" rel="noopener" title="Open on YouTube">YouTube</a>}
+          <VideoRatingSelect videoId={r.video_id} rating={rating} save={rate} onSaved={setRating} />
+          {!tracked && (
             <button className="ghost" onClick={() => void track()}
-              title="Add to yt-triage (untriaged, marked watched) to triage, summarize or search it">Add to yt-triage</button>
+              title="Add to yt-triage (untriaged, marked watched, source Watch History) to triage, summarize or search it. Rating it does this too.">
+              Add to yt-triage
+            </button>
           )}
         </div>
       </div>

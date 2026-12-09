@@ -164,6 +164,7 @@ export interface HistoryRow {
   tracked: boolean;
   verdict: Verdict | null;
   score: number | null;
+  user_rating: number | null;
   duration_s: number | null;
   available: number | null;
 }

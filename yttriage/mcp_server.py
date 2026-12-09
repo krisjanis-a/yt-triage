@@ -39,7 +39,7 @@ def get_profile() -> dict[str, Any]:
 def search_videos(
     query: Annotated[str, Field(description="words that must all appear in title/description/channel/topics")] = "",
     verdict: Annotated[str, Field(description="watch | summary | skip | empty = any")] = "",
-    source: Annotated[str, Field(description="sub = subscriptions, WL = Watch Later, or a playlist id")] = "",
+    source: Annotated[str, Field(description="sub = subscriptions, WL = Watch Later, history = added from watch history, or a playlist id")] = "",
     status: Annotated[str, Field(description="open = not watched and not hidden (the default view) | watched | hidden | all")] = "open",
     channel: str = "",
     untriaged_only: bool = False,
@@ -56,7 +56,7 @@ def search_videos(
 def semantic_search(
     query: Annotated[str, Field(description="what the videos should be about, in plain words")],
     verdict: Annotated[str, Field(description="watch | summary | skip | empty = any")] = "",
-    source: Annotated[str, Field(description="sub = subscriptions, WL = Watch Later, or a playlist id")] = "",
+    source: Annotated[str, Field(description="sub = subscriptions, WL = Watch Later, history = added from watch history, or a playlist id")] = "",
     status: Annotated[str, Field(description="open = not watched and not hidden (the default view) | watched | hidden | all")] = "open",
     channel: str = "",
     min_score: int | None = None,
@@ -74,7 +74,7 @@ def search_transcripts(
     query: Annotated[str, Field(description="what was said, in plain words")],
     video_id: Annotated[str, Field(description="search inside this one video only")] = "",
     verdict: Annotated[str, Field(description="watch | summary | skip | empty = any")] = "",
-    source: Annotated[str, Field(description="sub = subscriptions, WL = Watch Later, or a playlist id")] = "",
+    source: Annotated[str, Field(description="sub = subscriptions, WL = Watch Later, history = added from watch history, or a playlist id")] = "",
     status: Annotated[str, Field(description="open | watched | hidden | all")] = "all",
     limit: Annotated[int, Field(ge=1, le=30)] = 8,
     mode: Annotated[str, Field(description="hybrid = meaning + exact words (default) | vector = meaning only | keyword = exact words only")] = "hybrid",
