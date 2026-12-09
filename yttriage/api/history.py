@@ -33,12 +33,32 @@ def _utc_midnight(d) -> str:
     return datetime(d.year, d.month, d.day).astimezone().astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
+def _by_day(found: list[dict], order: str) -> list[dict]:
+    """Rows grouped by local calendar day (date orders only; relevance is one unlabelled group)."""
+    days: list[dict] = []
+    for r in found:
+        r["tracked"], r["exact"] = bool(r["tracked"]), bool(r["exact"])
+        if order == "relevance":
+            day = ""
+        else:
+            try:
+                day = datetime.fromisoformat(r["at"]).astimezone().strftime("%A, %d %B %Y")
+            except (TypeError, ValueError):
+                day = "Unknown date"
+        if not days or days[-1]["day"] != day:
+            days.append({"day": day, "rows": []})
+        days[-1]["rows"].append(r)
+    return days
+
+
 @router.get("/history")
 def history(q: str = "", channel: str = "", start: str = "", end: str = "", order: str = "",
-            length: list[str] = Query(default=[]), mode: str = "", page: int = 1):
+            length: list[str] = Query(default=[]), mode: str = "", page: int = 1, offset: int | None = None,
+            rows_only: bool = False):
     """One row per video (latest watch in the selected period); re-watches are counted.
     Text mode: FTS5 (prefix words, bm25). Meaning mode: embeddings, nearest MEANING_K videos within the filters.
-    Synced entries share their sync time; insertion order (rowid) keeps the feed's newest-first order among them."""
+    Synced entries share their sync time; insertion order (rowid) keeps the feed's newest-first order among them.
+    Paged by offset (infinite scroll) or page; rows_only (later pages) skips the timeline, side panel and stats."""
     from .. import embed
     q = q.strip()
     mode = "meaning" if mode == "meaning" else "text"
@@ -50,6 +70,7 @@ def history(q: str = "", channel: str = "", start: str = "", end: str = "", orde
     if d0 and d1 and d0 > d1:
         d0, d1 = _date_bound(end), _date_bound(start, end=True)
     page = max(1, page)
+    offset = max(0, offset) if offset is not None else (page - 1) * PAGE
     cfg = load_config()
     with conn() as c:
         if c.execute("SELECT 1 FROM history_fts LIMIT 1").fetchone() is None:
@@ -104,7 +125,8 @@ def history(q: str = "", channel: str = "", start: str = "", end: str = "", orde
                     hits, tl_hits = [], []
                 else:
                     hits = embed.search_history(c, cfg, q, allowed(filt + dates), MEANING_K)
-                    tl_hits = embed.search_history(c, cfg, q, allowed(filt), MEANING_K) if dates else hits
+                    tl_hits = (embed.search_history(c, cfg, q, allowed(filt), MEANING_K)
+                               if dates and not rows_only else hits)  # timeline only: not needed for later pages
                     # partial index (job still running or stopped): those videos can't match, so say so
                     w, a = where(filt + dates)
                     missing = c.execute(
@@ -124,9 +146,11 @@ def history(q: str = "", channel: str = "", start: str = "", end: str = "", orde
             filt = [(f"h.video_id IN ({','.join('?' * len(ids)) or 'NULL'})", ids)]
             tl_filter = [(f"h.video_id IN ({','.join('?' * len(tl_hits)) or 'NULL'})", [v for v, _ in tl_hits])]
 
-        tl_w, tl_a = where(tl_filter if hits is not None else filt)
-        months = c.execute(f"{cte}SELECT substr({H_AT}, 1, 7) AS m, count(*) AS n {FROM} {join} WHERE {tl_w} "
-                           "GROUP BY m ORDER BY m", [*cte_args, *tl_a]).fetchall()
+        months = []
+        if not rows_only:
+            tl_w, tl_a = where(tl_filter if hits is not None else filt)
+            months = c.execute(f"{cte}SELECT substr({H_AT}, 1, 7) AS m, count(*) AS n {FROM} {join} WHERE {tl_w} "
+                               "GROUP BY m ORDER BY m", [*cte_args, *tl_a]).fetchall()
         w, wa = where(filt if hits is not None else filt + dates)
         args = [*cte_args, *wa]
         total = c.execute(f"{cte}SELECT count(DISTINCT h.video_id) {FROM} {join} WHERE {w}", args).fetchone()[0]
@@ -137,13 +161,17 @@ def history(q: str = "", channel: str = "", start: str = "", end: str = "", orde
             {FROM} LEFT JOIN videos v ON v.id=h.video_id {join} WHERE {w} GROUP BY h.video_id"""
         if hits is not None:  # meaning: rank in Python by similarity (or by date if asked), then page
             found = rows(c.execute(sel, args))
+            found.sort(key=lambda r: r["video_id"])  # stable tiebreak, so pages never repeat or skip a video
             key = {"relevance": lambda r: -sim.get(r["video_id"], 0), "newest": lambda r: r["at"] or ""}.get(order)
             found = sorted(found, key=key or (lambda r: r["at"] or ""), reverse=order == "newest")
-            found = found[(page - 1) * PAGE:page * PAGE]
+            found = found[offset:offset + PAGE]
         else:
-            sort = {"relevance": "min(m.rel), at DESC" if join else "at DESC",
+            sort = {"relevance": "min(m.rel), at DESC, h.video_id" if join else "at DESC, h.video_id",
                     "newest": "at DESC, min(h.rowid)", "oldest": "at ASC, min(h.rowid) DESC"}[order]
-            found = rows(c.execute(f"{sel} ORDER BY {sort} LIMIT ? OFFSET ?", [*args, PAGE, (page - 1) * PAGE]))
+            found = rows(c.execute(f"{sel} ORDER BY {sort} LIMIT ? OFFSET ?", [*args, PAGE, offset]))
+        more = offset + len(found) < total
+        if rows_only:
+            return {"days": _by_day(found, order), "total": total, "offset": offset, "more": more}
         top = rows(c.execute("""SELECT channel_id, max(channel_title) AS title, count(DISTINCT video_id) AS n
                                 FROM watch_history WHERE channel_id<>'' GROUP BY channel_id ORDER BY n DESC LIMIT 12"""))
         ch_title = c.execute("SELECT max(channel_title) FROM watch_history WHERE channel_id=?",
@@ -151,19 +179,7 @@ def history(q: str = "", channel: str = "", start: str = "", end: str = "", orde
         stats = core.history_stats(c)
         cover = core.history_coverage(c, cfg["embed"]["model"])
 
-    days: list[dict] = []  # grouped by local calendar day (date orders only)
-    for r in found:
-        r["tracked"], r["exact"] = bool(r["tracked"]), bool(r["exact"])
-        if order == "relevance":
-            day = ""
-        else:
-            try:
-                day = datetime.fromisoformat(r["at"]).astimezone().strftime("%A, %d %B %Y")
-            except (TypeError, ValueError):
-                day = "Unknown date"
-        if not days or days[-1]["day"] != day:
-            days.append({"day": day, "rows": []})
-        days[-1]["rows"].append(r)
+    days = _by_day(found, order)
 
     # timeline: every month from the first to the last match, zeros included
     timeline, peak = [], max((m["n"] for m in months), default=0)
@@ -186,7 +202,7 @@ def history(q: str = "", channel: str = "", start: str = "", end: str = "", orde
         years[-1]["n"] += t["n"]
 
     return {
-        "days": days, "total": total, "page": page, "pages": max(1, -(-total // PAGE)),
+        "days": days, "total": total, "offset": offset, "more": more, "page": page, "pages": max(1, -(-total // PAGE)),
         "order": order, "mode": mode, "fuzzy": fuzzy, "note": note, "meaning_k": MEANING_K,
         # normalized filters (dates swapped if reversed, unknown lengths dropped)
         "filters": {"q": q, "channel": channel, "start": d0.isoformat() if d0 else "", "end": d1.isoformat() if d1 else "",

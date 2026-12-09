@@ -10,9 +10,10 @@ from .deps import AVATAR_SQL, conn, json_list, parse_rating, render_md, row, row
 router = APIRouter(tags=["videos"])
 
 PER_PAGE = 60
-ORDERS = {"score": "v.score IS NULL, v.score DESC, v.published_at DESC",
-          "newest": "v.published_at DESC", "oldest": "v.published_at ASC",
-          "shortest": "v.duration_s IS NULL, v.duration_s ASC", "position": "s.position ASC"}
+# every order ends with v.id: a stable total order, so consecutive offsets never repeat or skip a video
+ORDERS = {"score": "v.score IS NULL, v.score DESC, v.published_at DESC, v.id",
+          "newest": "v.published_at DESC, v.id", "oldest": "v.published_at ASC, v.id",
+          "shortest": "v.duration_s IS NULL, v.duration_s ASC, v.id", "position": "s.position ASC, v.id"}
 LIST_COLS = ("v.id, v.title, v.channel_id, v.channel_title, v.published_at, v.duration_s, v.verdict, v.score, v.reason, "
              "v.topics, v.status, v.user_rating, v.watched_at")
 # Feed "show" filter
@@ -21,8 +22,11 @@ SHOWS = {"unwatched": db.OPEN_SQL, "watched": "v.watched_at IS NOT NULL", "hidde
 
 @router.get("/videos")
 def list_videos(verdict: str = "watch", source: str = "", show: str = "unwatched", q: str = "", order: str = "score",
-                max_min: int = 0, channel: str = "", page: int = 1):
+                max_min: int = 0, channel: str = "", page: int = 1, offset: int | None = None):
+    """Paged by offset (infinite scroll: the client sends how many still-matching rows it already has);
+    page is the older page-number form of the same thing."""
     page = max(1, page)
+    offset = max(0, offset) if offset is not None else (page - 1) * PER_PAGE
     where, args, join = [], [], ""
     if source:
         join = "JOIN video_sources s ON s.video_id=v.id AND s.source=?"
@@ -53,13 +57,13 @@ def list_videos(verdict: str = "watch", source: str = "", show: str = "unwatched
                        {AVATAR_SQL} AS channel_thumb,
                        (SELECT group_concat(vs.source, char(31)) FROM video_sources vs WHERE vs.video_id=v.id) AS sources
                 {sql} ORDER BY {ORDERS.get(order, ORDERS['score'])}
-                LIMIT ? OFFSET ?""", [*args, PER_PAGE, (page - 1) * PER_PAGE]))
+                LIMIT ? OFFSET ?""", [*args, PER_PAGE, offset]))
     for r in out:
         r["topics"] = json_list(r["topics"])
         r["sources"] = [s for s in (r["sources"] or "").split("\x1f") if s]
         r["has_summary"] = bool(r["has_summary"])
-    return {"rows": out, "total": total, "hours": secs / 3600, "page": page,
-            "pages": max(1, (total + PER_PAGE - 1) // PER_PAGE)}
+    return {"rows": out, "total": total, "hours": secs / 3600, "offset": offset, "more": offset + len(out) < total,
+            "page": page, "pages": max(1, (total + PER_PAGE - 1) // PER_PAGE)}
 
 
 @router.get("/sources")
