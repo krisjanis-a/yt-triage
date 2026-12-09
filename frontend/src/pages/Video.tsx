@@ -107,10 +107,8 @@ function VideoView({ d }: { d: VideoDetail }) {
                 </Link>
               ) : <span className="chan"><Avatar src={d.channel_thumb} name={v.channel_title} /><b>{v.channel_title}</b></span>}
               {v.channel_id && (
-                <label className="small muted rate-l">Channel
-                  <RatingSelect channelId={v.channel_id} rating={d.channel_rating} onSaved={refresh}
-                    title="Channel rating 0-10 (applies to all videos from this channel)" />
-                </label>
+                <RatingSelect channelId={v.channel_id} rating={d.channel_rating} onSaved={refresh}
+                  title="Channel rating 0-10 (applies to all videos from this channel)" />
               )}
             </div>
             <div className="acts">

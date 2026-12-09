@@ -29,15 +29,14 @@
   .owner .chan:hover b { text-decoration:underline; }
   .owner .av { width:36px; height:36px; border-radius:50%; object-fit:cover; display:grid; place-items:center; color:#fff; font-weight:600; flex:none; }
   .owner b { font-size:15px; font-weight:600; }
-  .rate-l { display:inline-flex; align-items:center; gap:6px; }
-  .rate-l select { font-size:13px; padding:4px 8px; }
+  .owner select.rate { font-size:13px; padding:4px 10px; }
   .acts { display:flex; flex-wrap:wrap; gap:8px; align-items:center; --ol:color-mix(in srgb, var(--fg) 20%, transparent); }
   .acts button { font-size:13px; }
   .acts button.ghost { border:1px solid var(--ol); color:var(--muted); }
   .acts button.ghost:hover { color:var(--fg); }
   .acts button.ghost.cur { background:color-mix(in srgb, var(--accent) 16%, transparent);
                            border-color:color-mix(in srgb, var(--accent) 55%, transparent); color:var(--fg); }
-  .acts select.vrate { font-size:13px; padding:6px 12px; }
+  .acts select.rate { font-size:13px; padding:6px 12px; }
 
   .triage p { margin:8px 0 0; }
   .seg { display:inline-flex; border-radius:var(--pill); background:var(--raised); overflow:hidden; }

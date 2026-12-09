@@ -41,6 +41,7 @@
   .vbar i { display:block; height:100%; }
   .ch .ctrl { display:flex; align-items:center; gap:8px; flex:none; }
   .ch select { font-size:13px; }
+  .ch select.rate { min-width:84px; }  /* one column width for every row */
   .synced { display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:12.5px; padding:6px 12px; }
   .synced svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .ch .err { font-size:12px; margin-top:2px; }

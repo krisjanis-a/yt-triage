@@ -410,7 +410,7 @@ function ResultRow({ x, checked, onCheck, firstOfGroup, onNotDups }: {
       <td>
         <div className="t"><Link to={`/video/${x.id}`}>{x.title || x.id}</Link></div>
         <div className="muted small">
-          {x.channel_title || '?'}{x.rating !== null && ` · rated ${x.rating}/10`}
+          {x.channel_title || '?'}{x.rating !== null && ` · channel ★ ${x.rating}`}
           {!!x.duration_s && ` · ${dur(x.duration_s)}`}{x.published_at && ` · ${ago(x.published_at)}`}
           {x.verdict && <> · <VerdictBadge v={x.verdict} /></>}
         </div>

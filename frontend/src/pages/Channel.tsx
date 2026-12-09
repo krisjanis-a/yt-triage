@@ -42,7 +42,7 @@ function ChannelView({ c }: { c: ChannelDetail }) {
               `${num(c.n)} ${c.n === 1 ? 'video' : 'videos'} stored`,
               `${num(c.n_watched)} watched`,
               c.n_wl ? `${num(c.n_wl)} in Watch Later` : null,
-              c.n_rated ? `you rated ${c.n_rated}, avg ${c.avg_rating?.toFixed(1)}` : null,
+              c.n_rated ? `you rated ${c.n_rated} ${c.n_rated === 1 ? 'video' : 'videos'}, avg ★ ${c.avg_rating?.toFixed(1)}` : null,
               c.followed ? `checked ${c.last_polled ? localtime(c.last_polled) : 'never'}` : null,
             ]}</Dots>
           </div>
@@ -54,9 +54,7 @@ function ChannelView({ c }: { c: ChannelDetail }) {
           {c.last_error && <div className="err small">{c.last_error.slice(0, 200)}</div>}
         </div>
         <div className="ctrl">
-          <label className="small muted">Channel rating
-            <RatingSelect channelId={c.id} rating={c.rating} onSaved={refresh} />
-          </label>
+          <RatingSelect channelId={c.id} rating={c.rating} onSaved={refresh} />
           <a className="btn" href={yt} target="_blank" rel="noopener"><Icon name="external" className="i sm" />YouTube</a>
         </div>
       </section>

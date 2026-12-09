@@ -159,6 +159,12 @@ dialog.confirm h3 { margin:0; padding:20px 22px 8px; font-size:16px; }
 dialog.confirm p { margin:0; padding:0 22px 16px; color:var(--muted); line-height:1.5; }
 dialog.confirm .actions { display:flex; justify-content:flex-end; gap:8px; padding:8px 18px 18px; }
 .empty { color:var(--muted); padding:48px; text-align:center; }
+/* rating select (channel and video alike): an outlined pill like the ghost buttons, sized to its value */
+select.rate { border-radius:var(--pill); padding:4px 10px; border:1px solid color-mix(in srgb, var(--fg) 20%, transparent);
+              background:transparent; color:var(--fg); field-sizing:content; }
+select.rate:hover { background:var(--raised); }
+select.rate.unrated { color:var(--muted); }
+select.rate option { color:var(--fg); background:var(--bg); }
 select.saved { animation:saved 1.2s ease-out; }  /* brief confirmation after a save */
 @keyframes saved { from { box-shadow:0 0 0 3px var(--watch); } }
 select:disabled { opacity:.6; }

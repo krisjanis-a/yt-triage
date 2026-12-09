@@ -7,19 +7,22 @@ import { kick } from '../lib/jobs';
 import { toast } from '../lib/toast';
 
 const OPTIONS = Array.from({ length: 11 }, (_, i) => 10 - i);
+const rateClass = (value: string, flash: number) => `rate${value === '' ? ' unrated' : ''}${flash ? ' saved' : ''}`;
 
-/** <option>s for a 0-10 rating; '' = unrated. Channel ratings 0 and 10 are rules, so they say so. */
-export function RatingOptions({ kind = 'channel' }: { kind?: 'channel' | 'video' }) {
+/** <option>s for a 0-10 rating; '' = unrated. Channel ratings 0 and 10 are rules, so they say so.
+ *  The current value shows as "★ n" (a hidden option), so channel and video selects look the same. */
+export function RatingOptions({ kind = 'channel', value }: { kind?: 'channel' | 'video'; value: string }) {
   return (
     <>
-      <option value="">{kind === 'video' ? 'Rate' : 'Unrated'}</option>
+      {value !== '' && <option value={value} hidden>★ {value}</option>}
+      <option value="">☆ Rate</option>
       {OPTIONS.map((n) => (
         <option key={n} value={n}>
           {n}
           {kind === 'channel' && (n === 10 ? ' · always watch' : n === 0 ? ' · mute' : '')}
         </option>
       ))}
-      {kind === 'video' && <option value="">Clear rating</option>}
+      {value !== '' && <option value="">Clear rating</option>}
     </>
   );
 }
@@ -60,14 +63,13 @@ export function VideoRatingSelect({
   return (
     <select
       key={flash}
-      className={`vrate ${value === '' ? 'unrated' : ''} ${flash ? 'saved' : ''}`}
+      className={rateClass(value, flash)}
       value={value}
       title="Your rating of this video, 0-10"
       onClick={(e) => e.stopPropagation()}
       onChange={(e) => void change(e.target.value)}
     >
-      {value !== '' && <option value={value} hidden>★ {value}</option>}
-      <RatingOptions kind="video" />
+      <RatingOptions kind="video" value={value} />
     </select>
   );
 }
@@ -133,13 +135,13 @@ export function RatingSelect({
   return (
     <select
       key={flash}  // re-mount restarts the "saved" flash animation
-      className={flash ? 'saved' : undefined}
+      className={rateClass(value, flash)}
       value={value}
       title={title}
       onClick={(e) => e.stopPropagation()}
       onChange={(e) => void change(e.target.value)}
     >
-      <RatingOptions />
+      <RatingOptions value={value} />
     </select>
   );
 }
