@@ -1,0 +1,20 @@
+/* Settings -> AI usage */
+.usage-head { margin:0 0 12px; }
+.usage-head strong { font-size:16px; }
+.usage-tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px; margin-bottom:12px; }
+.usage-tiles .card { margin:0; }
+.usage-cost { font-size:24px; font-weight:600; margin:2px 0 4px; }
+.usage-scroll { overflow-x:auto; }
+table.usage-num td, table.usage-num th { white-space:nowrap; }
+.usage-daily .usage-barcell { width:30%; }
+.usage-bar { display:block; height:8px; margin-top:5px; border-radius:4px; background:var(--accent); min-width:2px; }
+.usage-log td:nth-child(3) { max-width:220px; overflow:hidden; text-overflow:ellipsis; }
+.usage-k { width:140px; }
+.usage-params { overflow-wrap:anywhere; white-space:normal; }
+.usage-part { padding:8px 12px; }
+.usage-part-head { padding:4px 0; display:flex; gap:10px; align-items:baseline; width:100%; text-align:left; border-radius:0; }
+.usage-part-head:hover { background:transparent; }
+.usage-pre { margin:8px 0 4px; padding:10px 12px; background:var(--raised); border-radius:8px; white-space:pre-wrap;
+             overflow-wrap:anywhere; font-size:12.5px; max-height:70vh; overflow:auto; }
+.usage-part.role-response { border-left:3px solid var(--watch); }
+.usage-part.role-system { border-left:3px solid var(--muted); }

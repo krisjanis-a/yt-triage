@@ -1,5 +1,5 @@
 """Full summary of one video from its transcript, description links and top comments."""
-from . import core, db, llm
+from . import core, db, llm, usage
 from .youtube import links as linkmod
 from .youtube.transcript import as_text
 
@@ -62,6 +62,7 @@ def build_input(conn, cfg: dict, vid: str) -> tuple[str, bool]:
 def summarize(conn, cfg: dict, vid: str) -> str:
     text, _ = build_input(conn, cfg, vid)
     model = cfg["llm"]["summary_model"]
-    md = llm.get(cfg).text(SYSTEM, text, model, effort=cfg["llm"]["summary_effort"])
+    with usage.tag(feature="summary", ref=vid):
+        md = llm.get(cfg).text(SYSTEM, text, model, effort=cfg["llm"]["summary_effort"])
     db.save_summary(conn, vid, md, model)
     return md

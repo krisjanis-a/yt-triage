@@ -1,5 +1,5 @@
 """Turn a themed playlist (drawing, music, car repair...) into an ordered learning plan."""
-from .. import db, llm
+from .. import db, llm, usage
 from . import App, Field
 
 SYSTEM = """\
@@ -34,7 +34,8 @@ def run(conn, cfg, params: dict) -> tuple[str, str]:
     user = (f"Playlist: {pl['title'] if pl else pid}\n"
             f"Goal / context from the user: {goal or '(none given)'}\n"
             f"Output type: {params.get('kind') or 'learning plan'}\n\n" + "\n\n".join(blocks))
-    md = llm.get(cfg).text(SYSTEM, user, cfg["llm"]["summary_model"], effort=cfg["llm"]["summary_effort"])
+    with usage.tag(feature="app:learning_plan", ref=pid):
+        md = llm.get(cfg).text(SYSTEM, user, cfg["llm"]["summary_model"], effort=cfg["llm"]["summary_effort"])
     return f"{params.get('kind') or 'Learning plan'}: {pl['title'] if pl else pid}", md
 
 

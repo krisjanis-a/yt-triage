@@ -4,7 +4,7 @@ import logging
 import threading
 import time
 
-from . import db, llm, runner, tools
+from . import db, llm, runner, tools, usage
 from .config import load_config
 
 log = logging.getLogger(__name__)
@@ -151,9 +151,10 @@ def start(conn, sid: int, text: str) -> bool:
             history = [dict(r) for r in c.execute(
                 "SELECT role, content FROM chat_messages WHERE session_id=? ORDER BY id", (sid,))]
             try:
-                out = run(c, load_config(), history,
-                          on_tool=lambda name, args: state["tools"].append({"name": name, "input": args}),
-                          on_text=lambda text: state.__setitem__("text", text))
+                with usage.tag(feature="chat", ref=f"chat:{sid}"):
+                    out = run(c, load_config(), history,
+                              on_tool=lambda name, args: state["tools"].append({"name": name, "input": args}),
+                              on_text=lambda text: state.__setitem__("text", text))
             except Exception as e:  # noqa: BLE001 - the error becomes the reply
                 log.exception("chat failed")
                 out = {"reply": f"Error: {runner._message(e)}", "tool_calls": state["tools"]}

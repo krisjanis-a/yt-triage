@@ -66,6 +66,11 @@ function SettingsView({ d }: { d: SettingsData }) {
         <p className="muted small">Change these in <code>config.toml</code> and <code>.env</code>.</p>
       </div>
       <div className="card">
+        <strong>AI usage</strong>
+        <p className="muted small">Tokens, estimated costs and the log of every LLM call: prompt, response, model and where it came from.</p>
+        <Link to="/settings/usage">Open AI usage →</Link>
+      </div>
+      <div className="card">
         <strong>Recent runs</strong>
         <table className="list small"><tbody>
           {d.runs.map((r, i) => (

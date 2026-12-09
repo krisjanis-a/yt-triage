@@ -114,6 +114,16 @@ built-in chat and every MCP tool. Turning it off never asks; turning it back on 
 - Without the UI: `yttriage ai off|on|status` (or `make ai-off`).
 - Hard override: `YTTRIAGE_AI_OFF=1` in `.env` forces AI off no matter what the UI says (restart to apply).
 
+## AI usage log
+**Settings → AI usage** lists every LLM call the app makes: origin (feature, video / chat, scheduled or manual),
+provider, model, tokens, estimated cost, the full prompt and the response. Failed calls are logged too.
+- Call rows (stats, costs) are kept forever (~200 bytes each). Prompt/response text is compressed and stored once per
+  distinct content (a chat's repeated history costs nothing extra), and pruned after `[usage] keep_text_days` or
+  above `max_text_mb`.
+- Costs come from `[usage.prices]` in `config.toml` (USD per million tokens); models without a price show tokens only.
+- Not logged: embeddings and reranking (local models), and MCP use (the model runs on Claude's side).
+- CLI: `yttriage usage stats [--days N] | prune [--before YYYY-MM-DD] | clear`. The UI has no delete.
+
 ## MCP (Claude Code / Claude Desktop)
 `.mcp.json` registers `uv run yttriage mcp`. Claude Code can then triage (`set_triage`), summarize (`save_summary`)
 and build plans (`save_output`) through your subscription instead of API calls. Prompts `triage_untriaged` and

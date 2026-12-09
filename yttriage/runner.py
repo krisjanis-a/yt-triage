@@ -6,7 +6,7 @@ import time
 import traceback
 from datetime import datetime, timedelta, timezone
 
-from . import core, db, embed, llm, triage
+from . import core, db, embed, llm, triage, usage
 from .config import db_path, load_config
 
 log = logging.getLogger(__name__)
@@ -29,7 +29,10 @@ def start(key: str, label: str, fn, *args) -> bool:
     def progress(msg: str):
         job["progress"] = msg
 
+    origin = usage.current()  # trigger set by the caller (scheduler); the thread starts with an empty context
+
     def target():
+        usage.set_base(**{"trigger": "ui", **origin, "job": key})
         c = conn()
         run_id = db.start_run(c, key.split(":")[0])
         try:
@@ -267,9 +270,10 @@ def scheduler(stop: threading.Event):
             c.close()
             due = last is None or datetime.fromisoformat(last["started"]) < datetime.now(timezone.utc) - timedelta(
                 minutes=float(cfg["general"]["poll_interval_minutes"]))
-            if due:
-                start("cycle", "Check subscriptions", cycle)
-            _maybe_sync_subscriptions(cfg)
+            with usage.tag(trigger="scheduled"):
+                if due:
+                    start("cycle", "Check subscriptions", cycle)
+                _maybe_sync_subscriptions(cfg)
         except Exception:  # noqa: BLE001 - never kill the scheduler
             log.exception("scheduler error")
         stop.wait(60)

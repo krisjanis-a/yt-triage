@@ -60,3 +60,18 @@ backend = "numpy"
 enabled = true
 model = "Xenova/ms-marco-MiniLM-L-6-v2"   # 80 MB, downloaded once into data/models
 candidates = 30                           # how many hybrid results get re-scored
+
+[usage]
+# Log of every LLM call (Settings -> AI usage): origin, model, tokens, prompt and response.
+# Call rows (stats, costs) are kept forever (~200 bytes each). Prompt/response text is compressed, stored once per
+# distinct content, and pruned when older than keep_text_days or when it exceeds max_text_mb (oldest first).
+# CLI: `yttriage usage stats | prune [--before YYYY-MM-DD] | clear`
+keep_text_days = 90
+max_text_mb = 200
+
+[usage.prices]
+# USD per million tokens, for the cost estimates. Key = model name, or a prefix of it (matches dated ids).
+# cache_read / cache_write default to the input price. Models without an entry show tokens only.
+# Take the numbers from your provider's pricing page; these are placeholders, not real prices:
+# "gpt-5.5" = { input = 0.0, output = 0.0, cache_read = 0.0 }
+# "claude-opus-5-5" = { input = 0.0, output = 0.0, cache_read = 0.0, cache_write = 0.0 }

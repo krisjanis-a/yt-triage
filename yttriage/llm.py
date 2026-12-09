@@ -6,8 +6,11 @@ import os
 import sqlite3
 from contextlib import closing
 
+import time
+
 import httpx
 
+from . import usage
 from .config import db_path
 
 log = logging.getLogger(__name__)
@@ -81,11 +84,17 @@ class AnthropicProvider(Provider):
     def create(self, model: str, **kw):
         """messages.create with server-side refusal fallback where the model supports it."""
         guard(self.cfg)
-        if self.fallbacks and "haiku" not in model:
-            resp = self.client.beta.messages.create(model=model, betas=["server-side-fallback-2026-07-01"],
-                                                    fallbacks="default", **kw)
-        else:
-            resp = self.client.messages.create(model=model, **kw)
+        t0 = time.time()
+        try:
+            if self.fallbacks and "haiku" not in model:
+                resp = self.client.beta.messages.create(model=model, betas=["server-side-fallback-2026-07-01"],
+                                                        fallbacks="default", **kw)
+            else:
+                resp = self.client.messages.create(model=model, **kw)
+        except Exception as e:
+            self._log(model, kw, t0, error=e)
+            raise
+        self._log(model, kw, t0, resp=resp)
         if resp.stop_reason == "refusal":
             raise LLMError(f"model declined the request ({getattr(resp.stop_details, 'category', None)})")
         return resp
@@ -94,18 +103,48 @@ class AnthropicProvider(Provider):
         """Like create, but streams: on_text(delta) for each text piece; returns the final message.
         A server-side fallback continues on the same stream, so text already passed on stays valid."""
         guard(self.cfg)
-        if self.fallbacks and "haiku" not in model:
-            ctx = self.client.beta.messages.stream(model=model, betas=["server-side-fallback-2026-07-01"],
-                                                   fallbacks="default", **kw)
-        else:
-            ctx = self.client.messages.stream(model=model, **kw)
-        with ctx as s:
-            for text in s.text_stream:
-                on_text(text)
-            resp = s.get_final_message()
+        t0 = time.time()
+        try:
+            if self.fallbacks and "haiku" not in model:
+                ctx = self.client.beta.messages.stream(model=model, betas=["server-side-fallback-2026-07-01"],
+                                                       fallbacks="default", **kw)
+            else:
+                ctx = self.client.messages.stream(model=model, **kw)
+            with ctx as s:
+                for text in s.text_stream:
+                    on_text(text)
+                resp = s.get_final_message()
+        except Exception as e:
+            self._log(model, kw, t0, error=e)
+            raise
+        self._log(model, kw, t0, resp=resp)
         if resp.stop_reason == "refusal":
             raise LLMError(f"model declined the request ({getattr(resp.stop_details, 'category', None)})")
         return resp
+
+    def _log(self, model: str, kw: dict, t0: float, resp=None, error: Exception | None = None):
+        parts = [("system", b.get("text", b) if isinstance(b, dict) else b) for b in
+                 (kw["system"] if isinstance(kw.get("system"), list) else [kw["system"]] if kw.get("system") else [])]
+        if kw.get("tools"):
+            parts.append(("tools", kw["tools"]))
+        parts += [(m["role"], m["content"]) for m in kw.get("messages", [])]
+        params = {k: v for k, v in kw.items() if k not in ("system", "tools", "messages")}
+        oc = params.get("output_config") or {}
+        if "format" in oc:  # the JSON schema: a deduplicated text part, not part of the permanent call row
+            parts.append(("format", oc["format"]))
+            params["output_config"] = {k: v for k, v in oc.items() if k != "format"}
+        if resp is None:
+            usage.record(self.cfg, provider=self.name, model=model, started=t0, parts=parts, params=params,
+                         error=f"{type(error).__name__}: {error}")
+            return
+        u = resp.usage
+        tokens = {"input": u.input_tokens or 0, "output": u.output_tokens or 0,
+                  "cache_read": getattr(u, "cache_read_input_tokens", 0) or 0,
+                  "cache_write": getattr(u, "cache_creation_input_tokens", 0) or 0}
+        params["stop_reason"] = resp.stop_reason
+        usage.record(self.cfg, provider=self.name, model=resp.model or model, started=t0, parts=parts, params=params,
+                     response=resp.content, tokens=tokens,
+                     error="model declined the request" if resp.stop_reason == "refusal" else None)
 
     def _call(self, system, user, model, effort, max_tokens, fmt=None):
         output_config = {"effort": effort}
@@ -145,18 +184,27 @@ class OpenAICompatProvider(Provider):
         self.headers = {"Authorization": f"Bearer {key}"} if key else {}
         # OpenAI deprecated max_tokens (rejected by reasoning models); local servers still expect it.
         self.token_param = "max_completion_tokens" if "api.openai.com" in self.base_url else "max_tokens"
+        # token counts on streamed replies must be asked for; only sent where the field is known to be accepted
+        self.stream_usage = any(h in self.base_url for h in ("api.openai.com", "openrouter.ai"))
 
     def complete(self, model: str, messages: list[dict], max_tokens: int = 16000, **extra) -> dict:
         """Raw /chat/completions call; returns choices[0] ({'message', 'finish_reason'})."""
         guard(self.cfg)
         body = {"model": model, self.token_param: max_tokens, "messages": messages, **extra}
+        t0 = time.time()
         try:
             r = httpx.post(f"{self.base_url}/chat/completions", json=body, headers=self.headers, timeout=600)
             if r.status_code >= 400:
                 raise LLMError(f"LLM endpoint error {r.status_code}: {r.text[:300]}")
-            choice = r.json()["choices"][0]
+            data = r.json()
+            choice = data["choices"][0]
         except (httpx.HTTPError, KeyError, IndexError, ValueError) as e:
+            self._log(body, t0, error=e)
             raise LLMError(f"LLM endpoint error: {e}") from e
+        except LLMError as e:
+            self._log(body, t0, error=e)
+            raise
+        self._log(body, t0, choice=choice, usage_=data.get("usage"), model=data.get("model"))
         if choice.get("message", {}).get("refusal"):
             raise LLMError(f"model declined the request: {choice['message']['refusal'][:200]}")
         if choice.get("finish_reason") == "length":
@@ -168,7 +216,11 @@ class OpenAICompatProvider(Provider):
         tool calls assembled from their streamed fragments. No retry: a cut-off stream raises LLMError."""
         guard(self.cfg)
         body = {"model": model, self.token_param: max_tokens, "messages": messages, "stream": True, **extra}
+        if self.stream_usage:
+            body["stream_options"] = {"include_usage": True}
         content, refusal, finish, calls = [], [], None, {}
+        usage_, answered_by = None, None
+        t0 = time.time()
         try:
             with httpx.stream("POST", f"{self.base_url}/chat/completions", json=body, headers=self.headers,
                               timeout=600) as r:
@@ -181,6 +233,8 @@ class OpenAICompatProvider(Provider):
                     if data == "[DONE]":
                         break
                     chunk = json.loads(data)
+                    usage_ = chunk.get("usage") or usage_
+                    answered_by = chunk.get("model") or answered_by
                     if not chunk.get("choices"):
                         continue
                     ch = chunk["choices"][0]
@@ -199,15 +253,53 @@ class OpenAICompatProvider(Provider):
                         cur["function"]["name"] += fn.get("name") or ""
                         cur["function"]["arguments"] += fn.get("arguments") or ""
         except (httpx.HTTPError, KeyError, IndexError, ValueError) as e:
+            self._log(body, t0, error=e, usage_=usage_)
             raise LLMError(f"LLM endpoint error: {e}") from e
+        except LLMError as e:
+            self._log(body, t0, error=e)
+            raise
+        msg = {"role": "assistant", "content": "".join(content) or None}
+        if refusal:
+            msg["refusal"] = "".join(refusal)
+        if calls:
+            msg["tool_calls"] = [calls[i] for i in sorted(calls)]
+        choice = {"message": msg, "finish_reason": finish}
+        self._log(body, t0, choice=choice, usage_=usage_, model=answered_by)
         if refusal:
             raise LLMError(f"model declined the request: {''.join(refusal)[:200]}")
         if finish == "length":
             raise LLMError("response hit the token limit")
-        msg = {"role": "assistant", "content": "".join(content) or None}
-        if calls:
-            msg["tool_calls"] = [calls[i] for i in sorted(calls)]
-        return {"message": msg, "finish_reason": finish}
+        return choice
+
+    def _log(self, body: dict, t0: float, choice: dict | None = None, usage_: dict | None = None,
+             model: str | None = None, error: Exception | None = None):
+        parts = []
+        if body.get("tools"):
+            parts.append(("tools", body["tools"]))
+        for m in body["messages"]:
+            rest = {k: v for k, v in m.items() if k not in ("role", "content")}
+            parts.append((m["role"], {"content": m.get("content"), **rest} if rest else m.get("content")))
+        params = {k: v for k, v in body.items() if k not in ("messages", "tools", "model", "response_format")}
+        if body.get("response_format"):  # the JSON schema: a deduplicated text part, not in the call row
+            parts.append(("format", body["response_format"]))
+        u = usage_ or {}
+        cached = (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+        tokens = {"input": max(0, (u.get("prompt_tokens") or 0) - cached), "output": u.get("completion_tokens") or 0,
+                  "cache_read": cached,
+                  "reasoning": (u.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0}
+        if not usage_ and choice is not None:
+            params["usage_reported"] = False
+        if choice is not None:
+            params["finish_reason"] = choice.get("finish_reason")
+        msg = (choice or {}).get("message", {})
+        if error is None and msg.get("refusal"):
+            error = "model declined the request"
+        elif error is None and (choice or {}).get("finish_reason") == "length":
+            error = "response hit the token limit"
+        usage.record(self.cfg, provider=self.name, model=model or body["model"], started=t0, parts=parts,
+                     params=params, response=msg if choice is not None else None, tokens=tokens,
+                     error=None if error is None else str(error) if isinstance(error, str)
+                     else f"{type(error).__name__}: {error}")
 
     def _call(self, system, user, model, max_tokens, response_format=None):
         extra = {"response_format": response_format} if response_format else {}

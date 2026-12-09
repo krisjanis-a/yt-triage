@@ -79,6 +79,11 @@ def main():
     ev.add_argument("--misses", default="", help="list queries this pipeline ranked below 3")
     rc7 = sub.add_parser("rag-costs", help="storage/time/tokens of embeddings and transcripts, and what transcripts add")
     rc7.add_argument("--price-per-mtok", type=float, help="API embedding price in $ per million tokens, to estimate cost")
+    us = sub.add_parser("usage", help="LLM call log: stats | prune | clear (the UI shows it under Settings)")
+    us.add_argument("action", choices=["stats", "prune", "clear"])
+    us.add_argument("--days", type=int, default=30, help="stats: period in days")
+    us.add_argument("--before", help="prune: drop prompt/response text of calls before this date (YYYY-MM-DD)")
+    us.add_argument("--yes", action="store_true", help="clear: skip the confirmation")
     sub.add_parser("mcp", help="MCP server on stdio for Claude Code / Claude Desktop")
     ai = sub.add_parser("ai", help="AI kill switch: on | off | status")
     ai.add_argument("state", choices=["on", "off", "status"])
@@ -96,7 +101,8 @@ def main():
         uvicorn.run(app, host=cfg["general"]["host"], port=int(cfg["general"]["port"]), log_level="warning")
         return
 
-    from . import core, db
+    from . import core, db, usage
+    usage.set_base(trigger="cli", job=args.cmd)
     conn = db.connect(db_path(cfg))
     if args.cmd == "poll":
         out = core.poll_subscriptions(conn, cfg)
@@ -182,6 +188,16 @@ def main():
                 raise SystemExit(f"AI is forced off by {llm.FORCE_OFF_ENV}")
             llm.set_ai_enabled(conn, args.state == "on")
         out = {"ai_enabled": llm.ai_enabled(cfg), "forced_off": llm.ai_forced_off()}
+    elif args.cmd == "usage":
+        if args.action == "stats":
+            out = usage.stats(conn, cfg, args.days)
+        elif args.action == "prune":
+            out = usage.prune(conn, cfg, args.before)
+        else:
+            n = conn.execute("SELECT count(*) FROM llm_calls").fetchone()[0]
+            if not args.yes and input(f"Delete all {n} logged LLM calls and their texts? [y/N] ").lower() != "y":
+                return
+            out = usage.clear(conn)
     elif args.cmd == "summarize":
         from . import summarize
         if db.video(conn, args.video_id) is None:  # allow summarizing any video id, not only stored ones

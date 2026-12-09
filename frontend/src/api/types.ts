@@ -327,6 +327,57 @@ export interface SettingsData {
   runs: { kind: string; started: string; ok: number | null; error: string | null; detail: string | null }[];
 }
 
+export interface UsageTokens {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  reasoning_tokens: number;
+}
+
+export interface UsageTotal extends UsageTokens {
+  calls: number;
+  errors: number;
+  cost: number;
+  unpriced_calls: number;
+}
+
+export interface UsageStats {
+  days: number;
+  totals: { today: UsageTotal; d7: UsageTotal; d30: UsageTotal; all: UsageTotal };
+  breakdown: (UsageTokens & {
+    feature: string; provider: string; model: string; calls: number; errors: number; avg_ms: number; cost: number | null;
+  })[];
+  daily: (UsageTotal & { day: string })[];
+  unpriced_models: string[];
+  filters: { features: string[]; models: string[]; triggers: string[] };
+  storage: {
+    calls: number; calls_with_text: number; text_mb: number; text_raw_mb: number; keep_text_days: number; max_text_mb: number;
+  };
+}
+
+export interface UsageCall extends UsageTokens {
+  id: number;
+  created_at: string;
+  duration_ms: number;
+  feature: string;
+  ref: string;
+  trigger: string;
+  job: string;
+  provider: string;
+  model: string;
+  status: 'ok' | 'error';
+  error: string | null;
+  cost: number | null;
+  has_text: boolean;
+}
+
+export interface UsageCallDetail extends UsageCall {
+  params: Record<string, unknown>;
+  price: Record<string, number> | null;
+  parts: { role: string; content: unknown; size: number }[];
+}
+
 export interface ChatToolCall {
   name: string;
   input: Record<string, unknown>;

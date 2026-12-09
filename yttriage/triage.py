@@ -3,7 +3,7 @@ Cheap signals only (title, channel, length, description, top comments); transcri
 import json
 import logging
 
-from . import core, db, llm
+from . import core, db, llm, usage
 
 log = logging.getLogger(__name__)
 
@@ -121,7 +121,8 @@ def run(conn, cfg: dict, limit: int | None = None, video_ids: list[str] | None =
                 _video_block(conn, r, ratings.get(r["channel_id"])) for r in batch)
             try:
                 provider = provider or llm.get(cfg)
-                out = provider.json(system, user, SCHEMA, model, effort=cfg["llm"]["triage_effort"])
+                with usage.tag(feature="triage", ref=",".join(r["id"] for r in batch)):
+                    out = provider.json(system, user, SCHEMA, model, effort=cfg["llm"]["triage_effort"])
                 llm.guard(cfg)  # discard an answer that arrived after the switch was flipped
             except llm.LLMDisabled:
                 log.warning("triage stopped: AI kill switch is off")

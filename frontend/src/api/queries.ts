@@ -1,6 +1,7 @@
 // Query keys, the shared QueryClient and one hook per API read.
 import {
   keepPreviousData,
+  useInfiniteQuery,
   MutationCache,
   QueryClient,
   useMutation,
@@ -23,6 +24,9 @@ import type {
   PlaylistsData,
   SettingsData,
   Source,
+  UsageCall,
+  UsageCallDetail,
+  UsageStats,
   VideoDetail,
   VideoList,
 } from './types';
@@ -74,6 +78,9 @@ export const keys = {
   settings: ['settings'] as const,
   chats: ['chats'] as const,
   chat: (id: number) => ['chat', id] as const,
+  usageStats: (days: number) => ['usage', 'stats', days] as const,
+  usageCalls: (search: string) => ['usage', 'calls', search] as const,
+  usageCall: (id: number) => ['usage', 'call', id] as const,
 };
 
 export const useVideos = (f: VideoFilters) =>
@@ -141,6 +148,29 @@ export const useCurateDone = () =>
 
 export const useSettings = () =>
   useQuery({ queryKey: keys.settings, queryFn: () => get<SettingsData>('/api/settings') });
+
+export const useUsageStats = (days: number) =>
+  useQuery({
+    queryKey: keys.usageStats(days),
+    queryFn: () => get<UsageStats>('/api/usage/stats', { days }),
+    placeholderData: keepPreviousData,
+  });
+
+/** search: the log filters as a query string (without "?"); pages are fetched with before=<last id>. */
+export const useUsageCalls = (search: string) =>
+  useInfiniteQuery({
+    queryKey: keys.usageCalls(search),
+    queryFn: ({ pageParam }) =>
+      get<{ calls: UsageCall[]; more: boolean }>(
+        `/api/usage/calls?${search}${pageParam ? `${search ? '&' : ''}before=${pageParam}` : ''}`,
+      ),
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.more ? last.calls[last.calls.length - 1].id : undefined),
+    placeholderData: keepPreviousData,
+  });
+
+export const useUsageCall = (id: number) =>
+  useQuery({ queryKey: keys.usageCall(id), queryFn: () => get<UsageCallDetail>(`/api/usage/calls/${id}`) });
 
 /** useMutation with the shared error toast; pass `invalidate` to refetch those keys after success. */
 export function useAction<TData, TVars = void>(

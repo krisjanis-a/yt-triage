@@ -216,6 +216,39 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_messages_session ON chat_messages (session_id, id);
+CREATE TABLE IF NOT EXISTS llm_calls (  -- one row per model request (usage.py); kept when its text is pruned
+    id INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    feature TEXT NOT NULL,                -- triage | curate | summary | chat | app:<name> | eval | other
+    ref TEXT NOT NULL DEFAULT '',         -- what it was about: video id(s), chat session, playlist
+    trigger TEXT NOT NULL DEFAULT 'ui',   -- ui | scheduled | cli
+    job TEXT NOT NULL DEFAULT '',         -- background job key or CLI command
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,                  -- the model that answered (may differ from config after a fallback)
+    input_tokens INTEGER NOT NULL DEFAULT 0,        -- uncached input
+    output_tokens INTEGER NOT NULL DEFAULT 0,       -- includes reasoning tokens
+    cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+    reasoning_tokens INTEGER NOT NULL DEFAULT 0,    -- informational, already counted in output_tokens
+    status TEXT NOT NULL,                 -- ok | error
+    error TEXT,
+    params TEXT NOT NULL DEFAULT '{}'     -- request settings other than the texts (max_tokens, effort, format...)
+);
+CREATE INDEX IF NOT EXISTS llm_calls_created ON llm_calls (created_at);
+CREATE TABLE IF NOT EXISTS llm_texts (  -- prompt/response pieces, zlib-compressed, stored once per content
+    hash TEXT PRIMARY KEY,
+    data BLOB NOT NULL,
+    size INTEGER NOT NULL                 -- uncompressed bytes
+);
+CREATE TABLE IF NOT EXISTS llm_call_parts (  -- what a call sent (system, tools, messages) and got back (response)
+    call_id INTEGER NOT NULL REFERENCES llm_calls(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    hash TEXT NOT NULL,
+    PRIMARY KEY (call_id, seq)
+);
+CREATE INDEX IF NOT EXISTS llm_call_parts_hash ON llm_call_parts (hash);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

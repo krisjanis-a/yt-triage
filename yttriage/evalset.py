@@ -20,7 +20,7 @@ import statistics
 import time
 from pathlib import Path
 
-from . import db, embed, hybrid, llm, rerank
+from . import db, embed, hybrid, llm, rerank, usage
 from .config import resolve
 
 EVAL_PATH = "data/eval/queries.jsonl"
@@ -91,7 +91,8 @@ def build(conn, cfg: dict, videos: int = 30, chunks: int = 30, seed: int = 1, pr
             if progress:
                 progress(f"writing queries for {kind} {i + 1}-{i + len(batch)} of {len(items)}")
             user = "\n\n".join(f"### {j}\n{it['text']}" for j, it in enumerate(batch, 1))
-            out = provider.json(SYSTEM, user, SCHEMA, model, effort="low")
+            with usage.tag(feature="eval", ref=kind):
+                out = provider.json(SYSTEM, user, SCHEMA, model, effort="low")
             llm.guard(cfg)
             with path.open("a") as f:
                 for a in out["items"]:

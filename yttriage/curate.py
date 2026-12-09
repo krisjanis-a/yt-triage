@@ -6,7 +6,7 @@ import json
 import logging
 from datetime import datetime, timedelta, timezone
 
-from . import db, llm
+from . import db, llm, usage
 
 log = logging.getLogger(__name__)
 
@@ -286,7 +286,8 @@ def prompt_filter(conn, cfg: dict, prompt: str, filters: dict, progress=None) ->
         batch = rows[i:i + PROMPT_BATCH]
         user = "Check these videos:\n\n" + "\n\n".join(_prompt_block(r) for r in batch)
         try:
-            out = provider.json(system, user, PROMPT_SCHEMA, model, effort=cfg["llm"]["triage_effort"])
+            with usage.tag(feature="curate", ref=",".join(r["id"] for r in batch)):
+                out = provider.json(system, user, PROMPT_SCHEMA, model, effort=cfg["llm"]["triage_effort"])
             llm.guard(cfg)  # discard an answer that arrived after the kill switch was flipped
         except llm.LLMDisabled:
             raise
