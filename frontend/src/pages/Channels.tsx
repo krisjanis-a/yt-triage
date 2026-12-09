@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 
 import { post, upload } from '../api/client';
 import { keys, queryClient, useAction, useChannels } from '../api/queries';
 import type { ChannelRow, ChannelsData } from '../api/types';
-import { RatingOptions, RatingSelect } from '../components/RatingSelect';
+import { LayoutToggle } from '../components/LayoutToggle';
+import { RatingSelect } from '../components/RatingSelect';
 import { Async, Avatar, useTitle } from '../components/ui';
 import { confirm } from '../lib/dialog';
 import { localtime } from '../lib/format';
 import { kick } from '../lib/jobs';
+import { LAYOUTS, usePref } from '../lib/prefs';
 import { toast } from '../lib/toast';
 import '../styles/channels.css';
 
@@ -35,16 +37,52 @@ function useOAuthResult() {
   }, [params, setParams]);
 }
 
+const SORTS = {
+  name: { label: 'Name', desc: false, key: (c: ChannelRow) => (c.title || c.id).toLowerCase() },
+  rating: { label: 'Rating', desc: true, key: (c: ChannelRow) => c.rating ?? -1 },
+  n: { label: 'Videos in library', desc: true, key: (c: ChannelRow) => c.n },
+  n_watch: { label: 'Watch verdicts', desc: true, key: (c: ChannelRow) => c.n_watch },
+  n_wl: { label: 'In Watch Later', desc: true, key: (c: ChannelRow) => c.n_wl },
+  last_polled: { label: 'Last checked', desc: true, key: (c: ChannelRow) => c.last_polled ?? '' },
+} as const;
+type SortKey = keyof typeof SORTS;
+const SORT_KEYS = Object.keys(SORTS) as SortKey[];
+
+const RATING_FILTERS = {
+  all: ['All ratings', () => true],
+  rated: ['Rated', (r) => r !== null],
+  unrated: ['Unrated', (r) => r === null],
+  always: ['10 · always watch', (r) => r === 10],
+  mid: ['1–9 · AI weighs it', (r) => r !== null && r >= 1 && r <= 9],
+  muted: ['0 · muted', (r) => r === 0],
+} as const satisfies Record<string, readonly [string, (r: number | null) => boolean]>;
+type RatingFilter = keyof typeof RATING_FILTERS;
+
 function ChannelsView({ d }: { d: ChannelsData }) {
   const [filter, setFilter] = useState('');
-  const shown = filter.trim()
-    ? d.rows.filter((c) => (c.title || c.id).toLowerCase().includes(filter.trim().toLowerCase()))
-    : d.rows;
+  const [rf, setRf] = useState<RatingFilter>('all');
+  const [sort, setSort] = usePref<SortKey>('channels.sort', 'name', SORT_KEYS);
+  const [dir, setDir] = usePref<'asc' | 'desc' | ''>('channels.dir', '', ['asc', 'desc', '']);
+  const [layout, setLayout] = usePref('channels.layout', 'list', LAYOUTS);
+  const desc = dir ? dir === 'desc' : SORTS[sort].desc;
+  const shown = useMemo(() => {
+    const needle = filter.trim().toLowerCase();
+    const keep = RATING_FILTERS[rf][1] as (r: number | null) => boolean;
+    const key = SORTS[sort].key as (c: ChannelRow) => string | number;
+    const name = SORTS.name.key;
+    return d.rows
+      .filter((c) => keep(c.rating) && (!needle || (c.title || c.id).toLowerCase().includes(needle)))
+      .sort((x, y) => {
+        const a = key(x), b = key(y);
+        const o = a < b ? -1 : a > b ? 1 : 0;
+        return (desc ? -o : o) || name(x).localeCompare(name(y));
+      });
+  }, [d.rows, filter, rf, sort, desc]);
   return (
     <>
       <div className="page-h"><h1>Channels</h1><span className="sub">{d.rows.length} followed</span></div>
       <Account d={d} />
-      <AddBar connected={d.google.connected} />
+      {!d.google.connected && <TakeoutImport />}
       <p className="muted small legend">
         Channel rating: <b>10</b> = every new video goes to Watch without an LLM call ·{' '}
         <b>1–9</b> = triaged by the AI, which weighs your rating · <b>Unrated</b> = triaged by the AI alone ·{' '}
@@ -53,19 +91,34 @@ function ChannelsView({ d }: { d: ChannelsData }) {
       {d.rows.length > 0 && (
         <div className="ctools">
           <input type="search" placeholder="Filter channels" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <select value={rf} title="Rating" onChange={(e) => setRf(e.target.value as RatingFilter)}>
+            {Object.entries(RATING_FILTERS).map(([k, [label]]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+          <select value={sort} title="Sort" onChange={(e) => { setSort(e.target.value as SortKey); setDir(''); }}>
+            {SORT_KEYS.map((k) => <option key={k} value={k}>Sort: {SORTS[k].label}</option>)}
+          </select>
+          <button className="ghost dir" title={desc ? 'Descending' : 'Ascending'} aria-label="Reverse sort order"
+            onClick={() => setDir(desc ? 'asc' : 'desc')}>{desc ? '↓' : '↑'}</button>
+          <span className="muted small count">{shown.length === d.rows.length ? `${d.rows.length}` : `${shown.length} of ${d.rows.length}`}</span>
+          <span className="spacer" />
           <span className="muted small"
             title={`Videos from this channel stored in yt-triage: recent ones found by subscription checks (last ${d.max_age_days} days), plus any in Watch Later or imported playlists. Not the channel's total on YouTube.`}>
-            Counts are videos stored here, not the channel's total ⓘ
+            Counts are videos stored here ⓘ
           </span>
+          <LayoutToggle value={layout} onChange={setLayout} />
         </div>
       )}
-      {shown.map((c) => <ChannelItem key={c.id} c={c} />)}
+      <div className={`chlist ${layout}`}>
+        {shown.map((c) => <ChannelItem key={c.id} c={c} />)}
+      </div>
       {d.rows.length === 0 && (
         <div className="empty">
-          No channels yet. Add one above{!d.google.connected && ', import a Takeout file'} or connect your YouTube account.
+          No channels yet. {d.google.connected
+            ? 'They appear after the next subscription sync.'
+            : 'Connect your YouTube account above or import a Takeout file.'}
         </div>
       )}
-      {d.rows.length > 0 && shown.length === 0 && <div className="empty">No channel matches “{filter}”.</div>}
+      {d.rows.length > 0 && shown.length === 0 && <div className="empty">No channel matches these filters.</div>}
     </>
   );
 }
@@ -144,18 +197,9 @@ function Account({ d }: { d: ChannelsData }) {
   );
 }
 
-function AddBar({ connected }: { connected: boolean }) {
-  const [url, setUrl] = useState('');
-  const [rating, setRating] = useState('');
+/** Without a connected account, the subscription list comes from your own Takeout/OPML export. */
+function TakeoutImport() {
   const file = useRef<HTMLInputElement>(null);
-  const add = useAction(() => post<{ id: string; title: string }>('/api/channels', { url, rating }), {
-    onSuccess: (r) => {
-      setUrl('');
-      setRating('');
-      toast(r.title ? `Added ${r.title}` : 'Channel added', { type: 'success' });
-    },
-    invalidate: [keys.channels],
-  });
   const imp = async () => {
     const f = file.current?.files?.[0];
     if (!f) return toast('Choose a subscriptions.csv or OPML file first', { type: 'warning' });
@@ -171,22 +215,11 @@ function AddBar({ connected }: { connected: boolean }) {
   };
   return (
     <div className="addbar">
-      <input id="url" placeholder="@handle, channel URL or UC… id" value={url} onChange={(e) => setUrl(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && url.trim() && add.mutate()} />
-      <select value={rating} onChange={(e) => setRating(e.target.value)} title="Channel rating 0-10"><RatingOptions /></select>
-      <button className="primary" disabled={add.isPending || !url.trim()} onClick={() => add.mutate()}>
-        {add.isPending ? 'Adding…' : 'Add channel'}
-      </button>
-      {!connected && (
-        <>
-          <span className="spacer" />
-          <label className="muted"
-            title="Google Takeout: takeout.google.com → deselect all → YouTube and YouTube Music → only subscriptions → export; the zip contains subscriptions.csv">
-            Or import subscriptions.csv (Takeout) / OPML:{' '}
-            <input type="file" ref={file} accept=".csv,.opml,.xml" onChange={() => void imp()} />
-          </label>
-        </>
-      )}
+      <label className="muted"
+        title="Google Takeout: takeout.google.com → deselect all → YouTube and YouTube Music → only subscriptions → export; the zip contains subscriptions.csv">
+        Or import your subscriptions.csv (Takeout) / OPML:{' '}
+        <input type="file" ref={file} accept=".csv,.opml,.xml" onChange={() => void imp()} />
+      </label>
     </div>
   );
 }
@@ -237,7 +270,7 @@ function ChannelItem({ c }: { c: ChannelRow }) {
         {c.last_error && <div className="err">{c.last_error.slice(0, 120)}</div>}
       </div>
       <div className="ctrl">
-        <RatingSelect channelId={c.id} rating={c.rating} onSaved={(r) => setMuted(r === 0)} />
+        <RatingSelect channelId={c.id} rating={c.rating} onChange={(r) => setMuted(r === 0)} />
         {c.origin === 'youtube' ? (
           <span className="synced"
             title="Synced from your YouTube subscriptions. To stop following, unsubscribe on YouTube (the next sync removes it) or rate it 0 here.">

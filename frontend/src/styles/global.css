@@ -197,3 +197,7 @@ button.link { background:none; padding:0; color:var(--accent); font-weight:400; 
 @keyframes topbar { from { left:-30%; } to { left:100%; } }
 kbd { font:11px/1 ui-monospace, monospace; background:var(--raised); border:1px solid var(--line); border-bottom-width:2px;
       border-radius:4px; padding:2px 5px; }
+
+/* list / grid switch */
+.layout-toggle button { padding:5px 10px; }
+.layout-toggle button svg.i { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }

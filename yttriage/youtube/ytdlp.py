@@ -47,16 +47,6 @@ def playlist(url: str, cookies: Path | None, limit: int | None = None) -> dict:
     return {"id": info.get("id") or "", "title": info.get("title") or "", "entries": entries}
 
 
-def channel(url: str, cookies: Path | None = None) -> tuple[str, str]:
-    """Resolve any channel URL (@handle, /c/, /user/, /channel/) to (channel_id, title)."""
-    with yt_dlp.YoutubeDL(_opts(cookies, extract_flat=True, playlist_items="1")) as ydl:
-        info = ydl.extract_info(url, download=False)
-    cid = info.get("channel_id") or (info.get("id") if str(info.get("id", "")).startswith("UC") else "")
-    if not cid:
-        raise ValueError(f"Could not find a channel id for {url}")
-    return cid, info.get("channel") or info.get("title") or ""
-
-
 def video(video_id: str, cookies: Path | None = None) -> dict:
     """Full metadata for one video (no API key needed; slower, a few seconds per video)."""
     with yt_dlp.YoutubeDL(_opts(cookies)) as ydl:

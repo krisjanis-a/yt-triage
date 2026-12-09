@@ -1,4 +1,5 @@
-"""Channels: followed list with ratings, adding/importing, and the Google subscription sync."""
+"""Channels: followed list with ratings, Takeout import, and the Google subscription sync. Channels are read from
+YouTube (subscriptions); they are never added here by URL."""
 from fastapi import APIRouter, Body, File, HTTPException, UploadFile
 
 from .. import core, db, runner
@@ -29,17 +30,6 @@ def list_channels():
     return {"rows": out, "google": oauth.status(cfg), "last_sync": last_sync,
             "max_age_days": cfg["general"]["max_age_days"],
             "sync_hours": cfg["youtube"]["subscription_sync_hours"]}
-
-
-@router.post("/channels")
-def add_channel(body: dict = Body(...)):
-    rating = parse_rating(body.get("rating"))
-    with conn() as c:
-        try:
-            cid, title = core.add_channel(c, load_config(), body["url"], rating)
-        except Exception as e:  # noqa: BLE001
-            raise HTTPException(400, f"Could not add channel: {e}")
-    return {"id": cid, "title": title}
 
 
 @router.post("/channels/import")

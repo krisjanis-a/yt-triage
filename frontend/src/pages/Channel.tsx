@@ -5,11 +5,12 @@ import { keys, queryClient, useChannel, useSources, useVideos, type VideoFilters
 import type { ChannelDetail } from '../api/types';
 import { CommentBox } from '../components/CommentBox';
 import { Icon } from '../components/Icon';
+import { LayoutToggle } from '../components/LayoutToggle';
 import { RatingSelect } from '../components/RatingSelect';
 import { Async, Avatar, Dots, useTitle } from '../components/ui';
 import { KeyboardHelp, VideoList } from '../components/VideoList';
 import { localtime, num } from '../lib/format';
-import { useThumbs } from '../lib/prefs';
+import { LAYOUTS, usePref, useThumbs } from '../lib/prefs';
 import '../styles/channel.css';
 import '../styles/inbox.css';
 
@@ -74,6 +75,7 @@ function ChannelVideos({ channelId }: { channelId: string }) {
   const [order, setOrder] = useState('newest');
   const [page, setPage] = useState(1);
   const [thumbs, setThumbs] = useThumbs();
+  const [layout, setLayout] = usePref('channel.layout', 'list', LAYOUTS);
   const f: VideoFilters = { verdict: 'all', source: '', show, q: '', order, max_min: 0, channel: channelId, page };
   const q = useVideos(f);
   const { data: sources = [] } = useSources();
@@ -93,13 +95,14 @@ function ChannelVideos({ channelId }: { channelId: string }) {
         <label className="tog small muted">
           <input type="checkbox" checked={thumbs} onChange={(e) => setThumbs(e.target.checked)} /> Thumbnails
         </label>
+        <LayoutToggle value={layout} onChange={setLayout} />
       </div>
       <Async q={q}>
         {(data) => (
           <>
             <p className="muted small tally">{num(data.total)} {data.total === 1 ? 'video' : 'videos'} · {data.hours.toFixed(1)} h</p>
             <VideoList key={JSON.stringify(f)} rows={data.rows} filters={f} plTitle={plTitle} thumbs={thumbs}
-              stale={q.isPlaceholderData} />
+              stale={q.isPlaceholderData} layout={layout} />
             {data.rows.length === 0 && <div className="empty">No videos here.</div>}
             {data.pages > 1 && (
               <div className="pager">

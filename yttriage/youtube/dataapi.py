@@ -92,12 +92,6 @@ def channel_thumbs(client: httpx.Client, key: str, ids: list[str]) -> dict[str, 
     return out
 
 
-def channel_by_handle(client: httpx.Client, key: str, handle: str) -> tuple[str, str] | None:
-    data = _get(client, key, "channels", part="snippet", forHandle=handle.lstrip("@"))
-    items = data.get("items", [])
-    return (items[0]["id"], items[0]["snippet"]["title"]) if items else None
-
-
 # ── signed-in calls (OAuth bearer token, youtube.readonly) ──
 
 def _get_oauth(client: httpx.Client, token: str, endpoint: str, **params) -> dict:

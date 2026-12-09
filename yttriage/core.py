@@ -24,34 +24,6 @@ def http() -> httpx.Client:
 
 # ── channels ──
 
-def add_channel(conn, cfg: dict, url_or_id: str, rating: int | None = None) -> tuple[str, str]:
-    """Follow a channel; rating 0-10 (None = leave its current rating, or unrated)."""
-    if rating is not None and not db.RATING_MUTE <= int(rating) <= db.RATING_ALWAYS:
-        raise ValueError("rating must be 0-10")
-    s = url_or_id.strip()
-    m = re.search(r"(UC[\w-]{22})", s)
-    if m:
-        cid, title = m.group(1), ""
-    else:
-        handle = re.search(r"@([\w.-]+)", s)
-        key = youtube_api_key()
-        found = None
-        if handle and key:
-            with http() as c:
-                found = dataapi.channel_by_handle(c, key, handle.group(1))
-        if not found:
-            url = s if s.startswith("http") else f"https://www.youtube.com/@{s.lstrip('@')}"
-            found = ytdlp.channel(url, cookies_path(cfg))
-        cid, title = found
-    conn.execute("""INSERT INTO channels(id, title, added_at) VALUES(?,?,?)
-                    ON CONFLICT(id) DO UPDATE SET title=CASE WHEN excluded.title<>'' THEN excluded.title ELSE title END""",
-                 (cid, title, db.now()))
-    conn.commit()
-    if rating is not None:
-        db.set_channel_rating(conn, cid, rating)
-    return cid, title
-
-
 def import_subscriptions(conn, data: bytes) -> int:
     """Google Takeout subscriptions.csv (Channel Id, Channel Url, Channel Title) or an OPML file."""
     text = data.decode("utf-8-sig", errors="replace")
@@ -435,9 +407,11 @@ def enrich(conn, cfg: dict, video_ids: list[str], comments: bool = True) -> dict
                 except Exception as e:  # noqa: BLE001 - yt-dlp raises many types
                     log.warning("yt-dlp metadata failed for %s: %s", vid, e)
                     conn.execute("UPDATE videos SET meta_source='ytdlp', meta_at=? WHERE id=?", (db.now(), vid))
+                    conn.commit()
                     continue
                 v.pop("id")
                 db.upsert_video(conn, vid, meta_source="ytdlp", meta_at=db.now(), **v)
+                conn.commit()  # per video: never hold the write lock across a yt-dlp call (UI writes would wait)
                 n_meta += 1
         conn.commit()
         n = int(cfg["youtube"]["comments_per_video"])
@@ -457,8 +431,8 @@ def enrich(conn, cfg: dict, video_ids: list[str], comments: bool = True) -> dict
                                  (vid, cm["comment_id"], cm["author"], cm["text"], cm["likes"], cm["replies"],
                                   cm["published_at"], cm["rank"]))
                 conn.execute("UPDATE videos SET comments_at=? WHERE id=?", (db.now(), vid))
+                conn.commit()  # per video: never hold the write lock across an API call (UI writes would wait)
                 n_comments += 1
-            conn.commit()
     return {"metadata": n_meta, "comments": n_comments}
 
 

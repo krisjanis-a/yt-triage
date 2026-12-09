@@ -7,7 +7,7 @@ timestamps, useful links from the description and what the top comments add. Web
 | Data | How | Needs |
 |---|---|---|
 | New subscription videos | channel RSS feeds (no quota) | nothing |
-| Subscription list | Google Takeout `subscriptions.csv`, OPML, or add channels one by one | nothing |
+| Subscription list | Google Takeout `subscriptions.csv` or OPML | nothing |
 | Exact length, stats, top comments | YouTube Data API v3 | `YOUTUBE_API_KEY` (free, 10,000 units/day) |
 | Metadata without an API key | yt-dlp (a few seconds per video) | nothing |
 | Watch Later, private playlists | yt-dlp with your browser cookies | `data/cookies.txt` |
@@ -224,7 +224,7 @@ change Watch Later at all and allows only about 200 playlist inserts a day.
 - `yttriage import-wl` · `yttriage import-playlist <url>` · `yttriage import-subs subscriptions.csv`
 - `yttriage import-history watch-history.json|takeout.zip` · `yttriage sync-history [--limit 1000]`
 - `yttriage enrich-history` · `yttriage embed-history [--limit N]`
-- `yttriage add-channel @handle [--rating 0-10]` · `yttriage rate-channel UC… 0-10|none` (0 = auto-skip, 10 = auto-watch, 1–9 = hint for the AI)
+- `yttriage rate-channel UC… 0-10|none` (0 = auto-skip, 10 = auto-watch, 1–9 = hint for the AI)
 - `yttriage summarize <video_id>` (prints Markdown)
 - `yttriage embed [--limit N]` · `yttriage search "query" [-k 15] [--status all] [-m hybrid|vector|keyword] [--no-rerank] [-t [--video=ID]]`
 - `yttriage fetch-transcripts [--verdict watch] [--source WL] [--limit 20] [--delay 5]`

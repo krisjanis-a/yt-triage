@@ -43,10 +43,6 @@ def main():
     eh = sub.add_parser("embed-history", help="embed history videos for meaning search")
     eh.add_argument("--limit", type=int)
     sub.add_parser("sync-subs", help="sync subscriptions from the connected YouTube account")
-    a = sub.add_parser("add-channel", help="follow a channel (@handle, URL or UC id)")
-    a.add_argument("url")
-    a.add_argument("--rating", type=int, choices=range(11), metavar="0-10",
-                   help="0 = auto-skip, 10 = auto-watch, 1-9 = hint for the AI (default: unrated)")
     rc = sub.add_parser("rate-channel", help="rate a channel 0-10 (followed or not), or 'none' to clear")
     rc.add_argument("channel_id", help="UC… channel id")
     rc.add_argument("rating", choices=[*map(str, range(11)), "none"])
@@ -128,8 +124,6 @@ def main():
         out = embed.index_history(conn, cfg, progress=lambda m: print(m, flush=True), limit=args.limit)
     elif args.cmd == "sync-subs":
         out = core.sync_subscriptions(conn, cfg)
-    elif args.cmd == "add-channel":
-        out = dict(zip(("id", "title"), core.add_channel(conn, cfg, args.url, args.rating)))
     elif args.cmd == "rate-channel":
         rating = None if args.rating == "none" else int(args.rating)
         db.set_channel_rating(conn, args.channel_id, rating)

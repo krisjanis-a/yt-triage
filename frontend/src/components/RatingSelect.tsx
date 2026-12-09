@@ -69,55 +69,61 @@ export function VideoRatingSelect({
   );
 }
 
-/** A channel's rating, saved on change. Asks whether to re-triage existing videos; Esc or a failed save puts the
- *  stored value back. */
+/** A channel's rating, saved on change. Asks whether to re-triage existing videos, then shows the new rating at once:
+ *  the save runs in the background (a failed save puts the old value back) and any re-triage is a background job. */
 export function RatingSelect({
   channelId,
   rating,
+  onChange,
   onSaved,
   title = 'Channel rating 0-10',
 }: {
   channelId: string;
   rating: number | null;
+  /** right away, before the save (visuals); called again with the old value if the save fails */
+  onChange?: (rating: number | null) => void;
+  /** once the server has it (safe to refetch) */
   onSaved?: (rating: number | null) => void;
   title?: string;
 }) {
   const stored = rating === null ? '' : String(rating);
   const [value, setValue] = useState(stored);
   const [saved, setSaved] = useState(stored);
-  const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState(0);
-  if (stored !== saved && !busy) {  // the server value changed (refetch): show it
+  const [server, setServer] = useState(stored);  // last value seen from props
+  if (stored !== server) {  // the server value changed (refetch): show it
+    setServer(stored);
     setSaved(stored);
     setValue(stored);
   }
 
   const change = async (next: string) => {
+    const prev = saved;
     setValue(next);
     const choice = await choose({
       title: 'Apply to existing videos too?', ok: 'Also existing', cancel: 'Only new videos',
       message: "The new rating always applies to future videos. Re-triage this channel's unwatched videos now as well?",
     });
-    if (!choice) return setValue(saved);
-    setBusy(true);
+    if (!choice) return setValue(prev);
+    // optimistic: the rating is the user's fact, show it now
+    setSaved(next);
+    setFlash((n) => n + 1);
+    const toNum = (v: string) => (v === '' ? null : Number(v));
+    onChange?.(toNum(next));
     try {
       await post(`/api/channels/${encodeURIComponent(channelId)}`, { rating: next, apply: choice === 'ok' });
     } catch (e) {
       toast((e as Error).message, { type: 'error', title: 'Rating not saved' });
-      setValue(saved);
+      setSaved(prev);
+      setValue(prev);
+      onChange?.(toNum(prev));
       return;
-    } finally {
-      setBusy(false);
     }
-    setSaved(next);
-    setFlash((n) => n + 1);
-    const r = next === '' ? null : Number(next);
-    onSaved?.(r);
-    // mark the channel list stale without refetching now: a refetch re-sorts it (muted go last) under the cursor
+    onSaved?.(toNum(next));
+    // mark the channel list stale without refetching now: a refetch re-sorts it under the cursor
     void queryClient.invalidateQueries({ queryKey: keys.channels, refetchType: 'none' });
     if (choice === 'ok') {
-      await post('/api/triage').catch(() => {});
-      kick();
+      void post('/api/triage').catch(() => {}).then(kick);
     }
   };
 
@@ -126,8 +132,8 @@ export function RatingSelect({
       key={flash}  // re-mount restarts the "saved" flash animation
       className={flash ? 'saved' : undefined}
       value={value}
-      disabled={busy}
       title={title}
+      onClick={(e) => e.stopPropagation()}
       onChange={(e) => void change(e.target.value)}
     >
       <RatingOptions />

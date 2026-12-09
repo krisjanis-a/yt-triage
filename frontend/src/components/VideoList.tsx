@@ -12,6 +12,7 @@ import { Icon, PlayIcon } from './Icon';
 import { VideoRatingSelect } from './RatingSelect';
 import { Avatar, Score, VerdictBadge } from './ui';
 import '../styles/videolist.css';
+import type { Layout } from '../lib/prefs';
 
 type Local = Partial<Pick<VideoRow, 'status' | 'watched_at' | 'user_rating'>> & { leaving?: boolean; gone?: boolean };
 type Row = VideoRow & Local;
@@ -56,12 +57,13 @@ export function KeyboardHelp() {
   );
 }
 
-export function VideoList({ rows, filters, plTitle, thumbs, stale }: {
+export function VideoList({ rows, filters, plTitle, thumbs, stale, layout = 'list' }: {
   rows: VideoRow[];
   filters: VideoFilters;
   plTitle: Record<string, string>;
   thumbs: boolean;
   stale: boolean;
+  layout?: Layout;
 }) {
   const [local, setLocal] = useState<Record<string, Local>>({});
   const [sel, setSel] = useState(-1);
@@ -160,7 +162,7 @@ export function VideoList({ rows, filters, plTitle, thumbs, stale }: {
   });
 
   return (
-    <div className={`vlist ${stale ? 'fetching' : ''}`}>
+    <div className={`vlist ${layout} ${stale ? 'fetching' : ''}`}>
       {view.map((v, i) => (
         <VideoCard key={v.id} v={v} selected={i === sel} thumbs={thumbs} filters={filters} plTitle={plTitle}
           onSelect={() => setSel(i)} onWatch={() => watch(v)} onWatched={() => void setWatched(v, !v.watched_at)}
