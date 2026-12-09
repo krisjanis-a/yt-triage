@@ -1,7 +1,7 @@
 """Playlists: imported playlists (Watch Later first) with triage stats; import and remove."""
 from fastapi import APIRouter, Body
 
-from .. import runner
+from .. import core, runner
 from ..config import cookies_path, load_config
 from .deps import conn, rows
 
@@ -36,7 +36,9 @@ def import_playlist(body: dict = Body(...)):
 @router.post("/playlists/{pid}/delete")
 def delete_playlist(pid: str):
     with conn() as c:
+        ids = [r["video_id"] for r in c.execute("SELECT video_id FROM video_sources WHERE source=?", (pid,))]
         c.execute("DELETE FROM video_sources WHERE source=?", (pid,))
         c.execute("DELETE FROM playlists WHERE id=?", (pid,))
+        purged = core.forget_orphans(c, ids)
         c.commit()
-    return {"ok": True}
+    return {"ok": True, "purged": purged}

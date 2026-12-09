@@ -534,6 +534,22 @@ def _purge_video(conn, vid: str):
     conn.execute("DELETE FROM videos WHERE id=?", (vid,))
 
 
+def forget_orphans(conn, ids) -> int:
+    """Purge videos in `ids` that are left in no source, unless you acted on them (rating, comment, watched,
+    hidden or a summary): those stay. Returns how many were purged."""
+    ids = list(ids)
+    if not ids:
+        return 0
+    gone = [r["id"] for r in conn.execute(
+        f"""SELECT v.id FROM videos v WHERE v.id IN ({','.join('?' * len(ids))})
+            AND NOT EXISTS (SELECT 1 FROM video_sources s WHERE s.video_id=v.id)
+            AND v.user_rating IS NULL AND coalesce(v.notes, '')='' AND v.watched_at IS NULL AND v.status<>'hidden'
+            AND NOT EXISTS (SELECT 1 FROM summaries m WHERE m.video_id=v.id)""", ids)]
+    for vid in gone:
+        _purge_video(conn, vid)
+    return len(gone)
+
+
 def _resolve_targets(conn, client, rows) -> list[str]:
     """Fill target_id for move/copy rows: local playlists table, then the account's playlists, else create one.
     Returns the titles of playlists created."""

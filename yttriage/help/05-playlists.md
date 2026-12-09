@@ -30,6 +30,8 @@ videos); free rules (muted channels, Shorts, length) run first.
 ## What does Remove on a playlist do?
 <!-- id: remove-playlist; pages: /playlists -->
 Removes it from yt-triage only. Nothing changes on YouTube, and you can import it again any time.
+Videos that are also in another playlist, Watch Later or your subscriptions stay. Videos that were only in this
+playlist are forgotten, unless you rated, commented on, watched, hid or summarised them: those stay in your Feed.
 
 ## How do I clean up Watch Later?
 <!-- id: curator; pages: /curate /playlists /apps -->

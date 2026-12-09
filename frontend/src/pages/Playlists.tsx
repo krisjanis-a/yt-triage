@@ -85,7 +85,8 @@ function PlaylistCard({ p }: { p: PlaylistRow }) {
   const del = async () => {
     if (!(await confirm({
       title: 'Remove this playlist?', ok: 'Remove', danger: true,
-      message: 'Removes it from yt-triage only. Nothing changes on YouTube, and you can import it again any time.',
+      message: 'Removes it from yt-triage only. Nothing changes on YouTube, and you can import it again any time. '
+        + 'Its videos that are in no other source are forgotten too, unless you rated, commented on, watched, hid or summarised them.',
     }))) return;
     try {
       await post(`/api/playlists/${encodeURIComponent(p.id)}/delete`);
