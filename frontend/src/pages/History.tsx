@@ -3,20 +3,20 @@ import { Link, useLocation, useNavigate } from 'react-router';
 
 import { post, upload } from '../api/client';
 import { keys, queryClient, useHistory } from '../api/queries';
-import type { HistoryData, HistoryRow } from '../api/types';
+import type { HistoryData, HistoryDay, HistoryRow, HistoryRows } from '../api/types';
 import { LayoutToggle } from '../components/LayoutToggle';
 import { VideoRatingSelect } from '../components/RatingSelect';
-import { Async, Score, useTitle, VerdictBadge } from '../components/ui';
+import { Async, LoadMore, Score, useTitle, VerdictBadge } from '../components/ui';
 import { dur, localdate, num, ytThumb } from '../lib/format';
 import { kick } from '../lib/jobs';
-import { LAYOUTS, usePref, useThumbs } from '../lib/prefs';
+import { LAYOUTS, usePref } from '../lib/prefs';
 import { toast } from '../lib/toast';
 import '../styles/history.css';
 
 const LN: Record<string, string> = { u1: '< 1 min', '1-4': '1–4 min', '4-20': '4–20 min', '20-60': '20–60 min', '60+': '1 h +' };
 const MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-type UrlState = { q: string; channel: string; start: string; end: string; length: string[]; mode: string; order: string; page?: number };
+type UrlState = { q: string; channel: string; start: string; end: string; length: string[]; mode: string; order: string };
 
 /** The page's own URL builder (same rules as before: defaults left out). */
 function makeUrl(d: HistoryData) {
@@ -25,7 +25,7 @@ function makeUrl(d: HistoryData) {
     order: d.order !== (d.filters.q ? 'relevance' : 'newest') ? d.order : '',
   };
   return (change: Partial<UrlState>) => {
-    const s = { ...state, page: undefined, ...change };
+    const s = { ...state, ...change };
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(s)) {
       if (Array.isArray(v)) v.forEach((x) => p.append(k, x));
@@ -42,12 +42,29 @@ export function HistoryPage() {
   const q = useHistory(search.replace(/^\?/, ''));
   return (
     <div className="p-history">
-      <Async q={q}>{(d) => <HistoryView d={d} stale={q.isPlaceholderData} />}</Async>
+      <Async q={q}>
+        {({ pages }) => <HistoryView d={merged(pages)} stale={q.isPlaceholderData} more={<LoadMore q={q} />} />}
+      </Async>
     </div>
   );
 }
 
-function HistoryView({ d, stale }: { d: HistoryData; stale: boolean }) {
+/** All loaded pages as one: the first page's panels, with the days joined (a day split across two pages becomes
+ *  one group again) and no video listed twice. */
+function merged(pages: (HistoryData | HistoryRows)[]): HistoryData {
+  const seen = new Set<string>();
+  const days: HistoryDay[] = [];
+  for (const g of pages.flatMap((p) => p.days)) {
+    const rows = g.rows.filter((r) => !seen.has(r.video_id) && !!seen.add(r.video_id));
+    if (!rows.length) continue;
+    const last = days[days.length - 1];
+    if (last && last.day === g.day) last.rows = [...last.rows, ...rows];
+    else days.push({ day: g.day, rows });
+  }
+  return { ...(pages[0] as HistoryData), days };
+}
+
+function HistoryView({ d, stale, more }: { d: HistoryData; stale: boolean; more: ReactNode }) {
   const url = makeUrl(d);
   const f = d.filters;
   const filtered = !!(f.q || f.channel || f.start || f.end || f.length.length);
@@ -109,13 +126,7 @@ function HistoryView({ d, stale }: { d: HistoryData; stale: boolean }) {
               {filtered ? 'Nothing in your history matches.' : 'No history yet. Sync it or import a Takeout export (right).'}
             </div>
           )}
-          {d.pages > 1 && (
-            <div className="pager">
-              {d.page > 1 && <Link className="btn ghost" to={url({ page: d.page - 1 })}>← Previous</Link>}
-              <span className="muted small">page {d.page} of {d.pages}</span>
-              {d.page < d.pages && <Link className="btn ghost" to={url({ page: d.page + 1 })}>Next →</Link>}
-            </div>
-          )}
+          {more}
         </div>
         <Side d={d} url={url} />
       </div>
@@ -191,7 +202,6 @@ function Timeline({ d, url, filtered }: { d: HistoryData; url: ReturnType<typeof
 /** One watched video. Ratings work on any of them: rating one that isn't in yt-triage yet adds it (source History).
  *  Removed/private videos are not listed (the server leaves them out). */
 function HistoryItem({ r, url }: { r: HistoryRow; url: ReturnType<typeof makeUrl> }) {
-  const [thumbs] = useThumbs();
   const [tracked, setTracked] = useState(r.tracked);
   const [rating, setRating] = useState(r.user_rating);
   const [server, setServer] = useState(r);
@@ -231,7 +241,7 @@ function HistoryItem({ r, url }: { r: HistoryRow; url: ReturnType<typeof makeUrl
   return (
     <div className="row">
       {videoLink(<>
-        {thumbs && <img loading="lazy" src={ytThumb(r.video_id)} alt="" />}
+        <img loading="lazy" src={ytThumb(r.video_id)} alt="" />
         {r.duration_s ? <span className="len">{dur(r.duration_s)}</span> : null}
       </>, 'thumb')}
       <div className="body">

@@ -7,7 +7,6 @@ import { keys, queryClient, useAction } from '../api/queries';
 import type { AppState } from '../api/types';
 import { confirm } from '../lib/dialog';
 import { kick, useJobWatcher, useLiveState } from '../lib/jobs';
-import { useThumbs } from '../lib/prefs';
 import { toast } from '../lib/toast';
 import { Activity } from './Activity';
 import { DialogHost } from './DialogHost';
@@ -29,7 +28,6 @@ const NAV2: typeof NAV = [
 const APP_PATHS = ['/apps', '/curate', '/outputs'];
 
 export function Layout() {
-  useThumbs();
   useJobWatcher();
   const { data: st } = useLiveState();
   const fetching = useIsFetching({ predicate: (q) => q.queryKey[0] !== 'state' });

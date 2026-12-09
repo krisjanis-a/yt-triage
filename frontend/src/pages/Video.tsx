@@ -11,7 +11,6 @@ import { Async, Avatar, Dots, Score, useTitle, VerdictBadge } from '../component
 import '../styles/videolist.css';
 import { ago, dur, localtime, num, ytThumb } from '../lib/format';
 import { kick, useLiveState } from '../lib/jobs';
-import { useThumbs } from '../lib/prefs';
 import { toast } from '../lib/toast';
 import '../styles/video.css';
 
@@ -24,7 +23,6 @@ export function VideoPage() {
 
 function VideoView({ d }: { d: VideoDetail }) {
   const v = d.video;
-  const [thumbs] = useThumbs();
   const [starting, setStarting] = useState(false);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: keys.video(v.id) });
 
@@ -81,9 +79,9 @@ function VideoView({ d }: { d: VideoDetail }) {
     <div className="grid">
       <div className="main">
         <section className="head">
-          <a className={`thumb ${thumbs ? '' : 'no-img'}`} href={`/out/${v.id}`} target="_blank" rel="noopener"
+          <a className="thumb" href={`/out/${v.id}`} target="_blank" rel="noopener"
             title="Watch on YouTube (marks it watched)" onClick={(e) => { e.preventDefault(); watch(); }}>
-            {thumbs && <img src={ytThumb(v.id, 'hqdefault')} alt="" />}
+            <img src={ytThumb(v.id, 'hqdefault')} alt="" />
             <span className="play"><PlayIcon size={18} /></span>
             {v.duration_s ? <span className="len">{dur(v.duration_s)}</span> : null}
             {v.watched_at && <span className="bar-s" title="Watched" />}

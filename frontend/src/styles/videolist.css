@@ -11,8 +11,7 @@
   .src svg { width:13px; height:13px; vertical-align:-2px; margin-right:3px; fill:none; stroke:currentColor; stroke-width:2;
              stroke-linecap:round; stroke-linejoin:round; }
   .thumb { position:relative; width:300px; aspect-ratio:16/9; flex:none; border-radius:var(--r); overflow:hidden;
-           background:var(--raised); display:none; }
-  body.thumbs & .thumb { display:block; }
+           background:var(--raised); }
   .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
   .thumb .len { position:absolute; right:6px; bottom:9px; background:rgba(0,0,0,.8); color:#fff; font-size:12px; font-weight:500;
                 padding:1px 4px; border-radius:4px; }
@@ -32,7 +31,6 @@
               font-size:11px; font-weight:600; color:#fff; }
   .tags { display:inline-flex; flex-wrap:wrap; gap:4px; margin-left:4px; } .tags .badge { font-weight:400; color:var(--muted); }
   .why { font-size:12.5px; color:var(--muted); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-  body.thumbs & .len-meta { display:none; }
   .actions { margin-top:10px; display:flex; flex-wrap:wrap; gap:6px; align-items:center;
              --ol:color-mix(in srgb, var(--fg) 20%, transparent); }
   .actions button, .actions a.btn, .actions select { font-size:12.5px; }

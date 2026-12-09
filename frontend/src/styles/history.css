@@ -41,8 +41,7 @@
   h2.day { font-size:18px; font-weight:600; margin:22px 0 10px; }
   .row { display:flex; gap:14px; padding:6px; margin:0 -6px 4px; border-radius:var(--r); }
   .row:hover { background:color-mix(in srgb, var(--raised) 55%, transparent); }
-  .thumb { position:relative; width:168px; aspect-ratio:16/9; flex:none; border-radius:8px; overflow:hidden; background:var(--raised); display:none; }
-  body.thumbs & .thumb { display:block; }
+  .thumb { position:relative; width:168px; aspect-ratio:16/9; flex:none; border-radius:8px; overflow:hidden; background:var(--raised); }
   .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
   .thumb .len { position:absolute; right:4px; bottom:4px; background:rgba(0,0,0,.8); color:#fff; font-size:11.5px; font-weight:500;
                 padding:1px 4px; border-radius:4px; }

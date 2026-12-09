@@ -2,13 +2,13 @@ import { useCallback, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 
 import { post } from '../api/client';
-import { queryClient, useSources, useVideos, type VideoFilters } from '../api/queries';
+import { flatRows, queryClient, useSources, useVideos, type VideoFilters } from '../api/queries';
 import { LayoutToggle } from '../components/LayoutToggle';
 import { KeyboardHelp, VideoList } from '../components/VideoList';
-import { Async, useTitle } from '../components/ui';
+import { Async, LoadMore, useTitle } from '../components/ui';
 import { num } from '../lib/format';
 import { kick, useLiveState, useManualRefreshPrompt } from '../lib/jobs';
-import { LAYOUTS, usePref, useThumbs } from '../lib/prefs';
+import { LAYOUTS, usePref } from '../lib/prefs';
 import { toast } from '../lib/toast';
 import '../styles/inbox.css';
 
@@ -32,13 +32,12 @@ function useFilters(): VideoFilters {
     order: p.get('order') || 'score',
     max_min: Number(p.get('max_min') || 0),
     channel: '',
-    page: Math.max(1, Number(p.get('page') || 1)),
   }), [p]);
 }
 
 /** URL for the Feed with some filters changed; defaults are left out of the URL. */
 function feedUrl(f: VideoFilters, change: Partial<VideoFilters>) {
-  const n = { ...f, page: 1, ...change };
+  const n = { ...f, ...change };
   const p = new URLSearchParams();
   if (n.verdict !== 'watch') p.set('verdict', n.verdict);
   if (n.source) p.set('source', n.source);
@@ -46,7 +45,6 @@ function feedUrl(f: VideoFilters, change: Partial<VideoFilters>) {
   if (n.q) p.set('q', n.q);
   if (n.order !== 'score') p.set('order', n.order);
   if (n.max_min) p.set('max_min', String(n.max_min));
-  if (n.page > 1) p.set('page', String(n.page));
   const s = p.toString();
   return s ? `/?${s}` : '/';
 }
@@ -56,7 +54,6 @@ export function InboxPage() {
   const navigate = useNavigate();
   const q = useVideos(f);
   const { data: sources = [] } = useSources();
-  const [thumbs, setThumbs] = useThumbs();
   const [layout, setLayout] = usePref('feed.layout', 'list', LAYOUTS);
   const counts = useLiveState().data?.counts.verdicts ?? {};
   useTitle('Feed');
@@ -107,13 +104,10 @@ export function InboxPage() {
         </form>
         <span className="spacer" />
         <KeyboardHelp />
-        <label className="tog small muted">
-          <input type="checkbox" checked={thumbs} onChange={(e) => setThumbs(e.target.checked)} /> Thumbnails
-        </label>
         <LayoutToggle value={layout} onChange={setLayout} />
       </div>
       <Async q={q}>
-        {(data) => (
+        {({ pages }) => { const data = pages[0]; const rows = flatRows(pages, (r) => r.id); return (
           <>
             <p className="muted small tally">
               {num(data.total)} videos · {data.hours.toFixed(1)} h of watching
@@ -123,22 +117,16 @@ export function InboxPage() {
                   toast(e.message, { type: 'error' }))}>Triage now</button></>
               )}
             </p>
-            <VideoList key={JSON.stringify(f)} rows={data.rows} filters={f} plTitle={plTitle} thumbs={thumbs}
+            <VideoList key={JSON.stringify(f)} rows={rows} filters={f} plTitle={plTitle}
               stale={q.isPlaceholderData} layout={layout} />
-            {data.rows.length === 0 && (
+            {rows.length === 0 && (
               <div className="empty">
                 Nothing here. {!Object.keys(counts).length && 'Add channels or import Watch Later to get started.'}
               </div>
             )}
-            {data.pages > 1 && (
-              <div className="pager">
-                {f.page > 1 && <Link className="btn" to={feedUrl(f, { page: f.page - 1 })}>← Previous</Link>}
-                <span className="muted small">Page {f.page} of {data.pages}</span>
-                {f.page < data.pages && <Link className="btn" to={feedUrl(f, { page: f.page + 1 })}>Next →</Link>}
-              </div>
-            )}
+            <LoadMore q={q} />
           </>
-        )}
+        ); }}
       </Async>
     </div>
   );

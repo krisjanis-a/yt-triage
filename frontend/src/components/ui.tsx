@@ -1,5 +1,5 @@
 // Small presentational pieces used across pages.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { Verdict } from '../api/types';
 import { avatarColor, scoreTier } from '../lib/format';
@@ -43,6 +43,34 @@ export function Async<T>({
   if (q.data !== undefined) return <>{children(q.data)}</>;
   if (q.error) return <ErrorBox error={q.error} />;
   return <Loading />;
+}
+
+/** Infinite scroll: loads the next page when this end-of-list marker comes near the viewport (also after rows
+ *  leave the list and pull it up), and again after each page while it is still in view. The button is the fallback. */
+export function LoadMore({ q }: {
+  q: { hasNextPage: boolean; isFetchingNextPage: boolean; isFetchNextPageError: boolean; fetchNextPage: () => Promise<unknown> };
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const fetchNext = useRef(q.fetchNextPage);
+  fetchNext.current = q.fetchNextPage;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError: failed } = q;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !hasNextPage || isFetchingNextPage || failed) return;  // after an error: the button only
+    const io = new IntersectionObserver((es) => {
+      if (es.some((e) => e.isIntersecting)) void fetchNext.current();
+    }, { rootMargin: '0px 0px 900px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasNextPage, isFetchingNextPage, failed]);
+  if (!hasNextPage) return null;
+  return (
+    <div ref={ref} className="pager">
+      <button className="ghost" disabled={isFetchingNextPage} onClick={() => void fetchNext.current()}>
+        {isFetchingNextPage ? 'Loading…' : failed ? 'Retry loading more' : 'Load more'}
+      </button>
+    </div>
+  );
 }
 
 export const VerdictBadge = ({ v }: { v: Verdict | null | undefined }) =>

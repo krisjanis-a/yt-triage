@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 
-import { keys, queryClient, useChannel, useSources, useVideos, type VideoFilters } from '../api/queries';
+import { flatRows, keys, queryClient, useChannel, useSources, useVideos, type VideoFilters } from '../api/queries';
 import type { ChannelDetail } from '../api/types';
 import { CommentBox } from '../components/CommentBox';
 import { Icon } from '../components/Icon';
 import { LayoutToggle } from '../components/LayoutToggle';
 import { RatingSelect } from '../components/RatingSelect';
-import { Async, Avatar, Dots, useTitle } from '../components/ui';
+import { Async, Avatar, Dots, LoadMore, useTitle } from '../components/ui';
 import { KeyboardHelp, VideoList } from '../components/VideoList';
 import { localtime, num } from '../lib/format';
-import { LAYOUTS, usePref, useThumbs } from '../lib/prefs';
+import { LAYOUTS, usePref } from '../lib/prefs';
 import '../styles/channel.css';
 import '../styles/inbox.css';
 
@@ -71,10 +71,8 @@ function ChannelView({ c }: { c: ChannelDetail }) {
 function ChannelVideos({ channelId }: { channelId: string }) {
   const [show, setShow] = useState('all');
   const [order, setOrder] = useState('newest');
-  const [page, setPage] = useState(1);
-  const [thumbs, setThumbs] = useThumbs();
   const [layout, setLayout] = usePref('channel.layout', 'list', LAYOUTS);
-  const f: VideoFilters = { verdict: 'all', source: '', show, q: '', order, max_min: 0, channel: channelId, page };
+  const f: VideoFilters = { verdict: 'all', source: '', show, q: '', order, max_min: 0, channel: channelId };
   const q = useVideos(f);
   const { data: sources = [] } = useSources();
   const plTitle = useMemo(() => Object.fromEntries(sources.map((s) => [s.id, s.title])), [sources]);
@@ -82,35 +80,26 @@ function ChannelVideos({ channelId }: { channelId: string }) {
     <section className="p-inbox ch-videos">
       <div className="filters">
         <h2>Videos</h2>
-        <select value={show} onChange={(e) => { setShow(e.target.value); setPage(1); }}>
+        <select value={show} onChange={(e) => setShow(e.target.value)}>
           {SHOWS.map(([s, l]) => <option key={s} value={s}>{l}</option>)}
         </select>
-        <select value={order} title="sort" onChange={(e) => { setOrder(e.target.value); setPage(1); }}>
+        <select value={order} title="sort" onChange={(e) => setOrder(e.target.value)}>
           {ORDERS.map((o) => <option key={o} value={o}>Sort: {o}</option>)}
         </select>
         <span className="spacer" />
         <KeyboardHelp />
-        <label className="tog small muted">
-          <input type="checkbox" checked={thumbs} onChange={(e) => setThumbs(e.target.checked)} /> Thumbnails
-        </label>
         <LayoutToggle value={layout} onChange={setLayout} />
       </div>
       <Async q={q}>
-        {(data) => (
+        {({ pages }) => { const data = pages[0]; const rows = flatRows(pages, (r) => r.id); return (
           <>
             <p className="muted small tally">{num(data.total)} {data.total === 1 ? 'video' : 'videos'} · {data.hours.toFixed(1)} h</p>
-            <VideoList key={JSON.stringify(f)} rows={data.rows} filters={f} plTitle={plTitle} thumbs={thumbs}
+            <VideoList key={JSON.stringify(f)} rows={rows} filters={f} plTitle={plTitle}
               stale={q.isPlaceholderData} layout={layout} />
-            {data.rows.length === 0 && <div className="empty">No videos here.</div>}
-            {data.pages > 1 && (
-              <div className="pager">
-                {page > 1 && <button onClick={() => setPage(page - 1)}>← Previous</button>}
-                <span className="muted small">Page {page} of {data.pages}</span>
-                {page < data.pages && <button onClick={() => setPage(page + 1)}>Next →</button>}
-              </div>
-            )}
+            {rows.length === 0 && <div className="empty">No videos here.</div>}
+            <LoadMore q={q} />
           </>
-        )}
+        ); }}
       </Async>
     </section>
   );

@@ -53,8 +53,8 @@ export interface VideoList {
   rows: VideoRow[];
   total: number;
   hours: number;
-  page: number;
-  pages: number;
+  offset: number;
+  more: boolean;
 }
 
 export interface Link {
@@ -177,11 +177,17 @@ export interface HistoryFilters {
   length: string[];
 }
 
-export interface HistoryData {
-  days: { day: string; rows: HistoryRow[] }[];
+export type HistoryDay = { day: string; rows: HistoryRow[] };
+
+/** A later page of the history list (rows_only): just the rows. */
+export interface HistoryRows {
+  days: HistoryDay[];
   total: number;
-  page: number;
-  pages: number;
+  offset: number;
+  more: boolean;
+}
+
+export interface HistoryData extends HistoryRows {
   order: 'relevance' | 'newest' | 'oldest';
   mode: 'text' | 'meaning';
   fuzzy: boolean;

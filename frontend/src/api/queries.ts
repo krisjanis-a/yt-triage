@@ -17,6 +17,7 @@ import type {
   CurateResults,
   CurateSummary,
   HistoryData,
+  HistoryRows,
   MiniApp,
   Output,
   OutputRow,
@@ -57,7 +58,6 @@ export type VideoFilters = {
   order: string;
   max_min: number;
   channel: string;
-  page: number;
 };
 
 export const keys = {
@@ -87,13 +87,37 @@ export const keys = {
   usageCall: (id: number) => ['usage', 'call', id] as const,
 };
 
+// Ids of videos that left a list after it was fetched (hidden / marked watched), per list. The server no longer
+// counts them, so the next page starts that many rows earlier: offset = loaded rows that still match.
+const leftLists = new Map<string, Set<string>>();
+export const leftOf = (f: VideoFilters) => {
+  const k = JSON.stringify(f);
+  let s = leftLists.get(k);
+  if (!s) leftLists.set(k, (s = new Set()));
+  return s;
+};
+
+/** Infinite list (offset paging). A refetch rebuilds every page from the server, where the videos that left are
+ *  already gone, so they only shift the offset while they are still in the loaded pages. */
 export const useVideos = (f: VideoFilters) =>
-  useQuery({
+  useInfiniteQuery({
     queryKey: keys.videos(f),
-    queryFn: () => get<VideoList>('/api/videos', f),
+    queryFn: ({ pageParam }) => get<VideoList>('/api/videos', { ...f, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (last, all) => {
+      if (!last.more) return undefined;
+      const left = leftOf(f);
+      return all.reduce((n, p) => n + p.rows.filter((r) => !left.has(r.id)).length, 0);
+    },
     placeholderData: keepPreviousData,
     meta: MANUAL,
   });
+
+/** Rows of all loaded pages, without repeats (a video can shift into the next page when the list changes). */
+export function flatRows<R>(pages: { rows: R[] }[], id: (r: R) => string): R[] {
+  const seen = new Set<string>();
+  return pages.flatMap((p) => p.rows).filter((r) => !seen.has(id(r)) && !!seen.add(id(r)));
+}
 
 export const useSources = () => useQuery({ queryKey: keys.sources, queryFn: () => get<Source[]>('/api/sources') });
 
@@ -109,11 +133,18 @@ export const useChannel = (id: string) =>
 export const usePlaylists = () =>
   useQuery({ queryKey: keys.playlists, queryFn: () => get<PlaylistsData>('/api/playlists') });
 
-/** search: the page's query string (without "?"), passed through as-is. */
+/** search: the page's query string (without "?"), passed through as-is. The first page carries the timeline,
+ *  side panel and stats; later pages (rows_only) just the rows. */
 export const useHistory = (search: string) =>
-  useQuery({
+  useInfiniteQuery({
     queryKey: keys.history(search),
-    queryFn: () => get<HistoryData>(`/api/history${search ? `?${search}` : ''}`),
+    queryFn: ({ pageParam }) =>
+      get<HistoryData | HistoryRows>(
+        `/api/history?${search}${pageParam ? `${search ? '&' : ''}offset=${pageParam}&rows_only=1` : ''}`,
+      ),
+    initialPageParam: 0,
+    getNextPageParam: (last) =>
+      last.more ? last.offset + last.days.reduce((n, d) => n + d.rows.length, 0) : undefined,
     placeholderData: keepPreviousData,
   });
 

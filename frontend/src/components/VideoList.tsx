@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 
 import { post } from '../api/client';
-import { keys, queryClient, type VideoFilters } from '../api/queries';
+import { keys, leftOf, queryClient, type VideoFilters } from '../api/queries';
 import type { Status, VideoRow } from '../api/types';
 import { ago, dur, ytThumb } from '../lib/format';
 import { toast } from '../lib/toast';
@@ -57,11 +57,10 @@ export function KeyboardHelp() {
   );
 }
 
-export function VideoList({ rows, filters, plTitle, thumbs, stale, layout = 'list' }: {
+export function VideoList({ rows, filters, plTitle, stale, layout = 'list' }: {
   rows: VideoRow[];
   filters: VideoFilters;
   plTitle: Record<string, string>;
-  thumbs: boolean;
   stale: boolean;
   layout?: Layout;
 }) {
@@ -78,6 +77,7 @@ export function VideoList({ rows, filters, plTitle, thumbs, stale, layout = 'lis
       void queryClient.invalidateQueries({ queryKey: keys.state });  // badge counts
       return true;
     } catch (e) {
+      leftOf(filters).delete(id);
       patch(id, { ...revert, leaving: false, gone: false });
       toast((e as Error).message, { type: 'error', title: 'Not saved' });
       return false;
@@ -89,8 +89,11 @@ export function VideoList({ rows, filters, plTitle, thumbs, stale, layout = 'lis
     clearTimeout(timers.current[v.id]);
     const status = p.status ?? v.status;
     const watched = !!('watched_at' in p ? p.watched_at : v.watched_at);
-    if (fits(filters.show, status, watched)) patch(v.id, { ...p, leaving: false, gone: false });
-    else {
+    if (fits(filters.show, status, watched)) {
+      leftOf(filters).delete(v.id);
+      patch(v.id, { ...p, leaving: false, gone: false });
+    } else {
+      leftOf(filters).add(v.id);  // the next page starts one row earlier
       patch(v.id, { ...p, leaving: true });
       timers.current[v.id] = window.setTimeout(() => patch(v.id, { gone: true }), 420);
     }
@@ -164,7 +167,7 @@ export function VideoList({ rows, filters, plTitle, thumbs, stale, layout = 'lis
   return (
     <div className={`vlist ${layout} ${stale ? 'fetching' : ''}`}>
       {view.map((v, i) => (
-        <VideoCard key={v.id} v={v} selected={i === sel} thumbs={thumbs} filters={filters} plTitle={plTitle}
+        <VideoCard key={v.id} v={v} selected={i === sel} filters={filters} plTitle={plTitle}
           onSelect={() => setSel(i)} onWatch={() => watch(v)} onWatched={() => void setWatched(v, !v.watched_at)}
           onHide={() => void toggleHidden(v)} onRated={(r) => patch(v.id, { user_rating: r })} />
       ))}
@@ -172,10 +175,9 @@ export function VideoList({ rows, filters, plTitle, thumbs, stale, layout = 'lis
   );
 }
 
-function VideoCard({ v, selected, thumbs, filters, plTitle, onSelect, onWatch, onWatched, onHide, onRated }: {
+function VideoCard({ v, selected, filters, plTitle, onSelect, onWatch, onWatched, onHide, onRated }: {
   v: Row;
   selected: boolean;
-  thumbs: boolean;
   filters: VideoFilters;
   plTitle: Record<string, string>;
   onSelect: () => void;
@@ -189,7 +191,7 @@ function VideoCard({ v, selected, thumbs, filters, plTitle, onSelect, onWatch, o
   return (
     <div className={cls} id={`v-${v.id}`} onClick={onSelect}>
       <Link className="thumb" to={`/video/${v.id}`} tabIndex={-1}>
-        {thumbs && <img loading="lazy" src={ytThumb(v.id)} alt="" />}
+        <img loading="lazy" src={ytThumb(v.id)} alt="" />
         {v.watched_at && <span className="w">WATCHED</span>}
         {v.duration_s ? <span className="len">{dur(v.duration_s)}</span> : null}
         {v.watched_at && <span className="bar-s" title="Watched" />}
@@ -200,7 +202,6 @@ function VideoCard({ v, selected, thumbs, filters, plTitle, onSelect, onWatch, o
         </h3>
         <div className="meta">
           <VerdictBadge v={v.verdict} /> <Score s={v.score} title="triage score" />
-          {v.duration_s ? <span className="len-meta"><span className="sep" />{dur(v.duration_s)}</span> : null}
           {v.published_at && <><span className="sep" /><span title={v.published_at.slice(0, 10)}>{ago(v.published_at)}</span></>}
           {v.sources.map((src) => {
             const label = src === 'sub' ? 'Subscription' : src === 'history' ? 'Watch History' : plTitle[src] ?? src;

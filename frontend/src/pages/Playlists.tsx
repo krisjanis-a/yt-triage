@@ -8,7 +8,6 @@ import { Async, useTitle } from '../components/ui';
 import { confirm } from '../lib/dialog';
 import { localtime, num, ytThumb } from '../lib/format';
 import { kick } from '../lib/jobs';
-import { useThumbs } from '../lib/prefs';
 import { toast } from '../lib/toast';
 import '../styles/playlists.css';
 
@@ -67,7 +66,6 @@ function PlaylistsView({ d }: { d: PlaylistsData }) {
 }
 
 function PlaylistCard({ p }: { p: PlaylistRow }) {
-  const [thumbs] = useThumbs();
   const href = `/?verdict=all&show=all&source=${encodeURIComponent(p.id)}&order=position`;
   const triage = async () => {
     const n = p.untriaged;
@@ -100,7 +98,7 @@ function PlaylistCard({ p }: { p: PlaylistRow }) {
     <div className="pl">
       <Link className="cover" to={href}>
         <span className="img">
-          {thumbs && p.cover && <img loading="lazy" src={ytThumb(p.cover)} alt="" />}
+          {p.cover && <img loading="lazy" src={ytThumb(p.cover)} alt="" />}
           <span className="ph"><svg {...svgProps} width="44" height="44">{p.id === 'WL' ? WL_SVG : LIST_SVG}</svg></span>
         </span>
         <span className="count"><svg {...svgProps} width="14" height="14">{LIST_SVG}</svg>{num(p.item_count)} videos</span>
