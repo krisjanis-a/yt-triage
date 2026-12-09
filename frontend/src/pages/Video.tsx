@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 
 import { getText, post } from '../api/client';
-import { keys, queryClient, useAction, useVideo } from '../api/queries';
+import { keys, queryClient, useAction, useSources, useVideo } from '../api/queries';
 import type { Status, Verdict, VideoDetail } from '../api/types';
 import { CommentBox } from '../components/CommentBox';
 import { PlayIcon } from '../components/Icon';
 import { RatingSelect, VideoRatingSelect } from '../components/RatingSelect';
+import { WatchedButton } from '../components/WatchedButton';
 import { Async, Avatar, Dots, Score, useTitle, VerdictBadge } from '../components/ui';
 import '../styles/videolist.css';
 import { ago, dur, localtime, num, ytThumb } from '../lib/format';
@@ -24,6 +25,8 @@ export function VideoPage() {
 function VideoView({ d }: { d: VideoDetail }) {
   const v = d.video;
   const [starting, setStarting] = useState(false);
+  const { data: sources = [] } = useSources();
+  const plTitle = useMemo(() => Object.fromEntries(sources.map((s) => [s.id, s.title])), [sources]);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: keys.video(v.id) });
 
   const update = useAction((body: Record<string, unknown>) => post(`/api/video/${encodeURIComponent(v.id)}`, body), {
@@ -34,7 +37,10 @@ function VideoView({ d }: { d: VideoDetail }) {
           ...old.video,
           ...('verdict' in body ? { verdict: body.verdict as Verdict, triaged_by: 'user' } : {}),
           ...('status' in body ? { status: body.status as Status } : {}),
-          ...('watched' in body ? { watched_at: body.watched ? new Date().toISOString() : null } : {}),
+          ...('watched' in body ? { watched_at: body.watched ? new Date().toISOString() : null, watched_pct: null } : {}),
+          ...('watched_pct' in body && !('watched' in body)
+            ? { watched_at: old.video.watched_at ?? new Date().toISOString(),
+                watched_pct: body.watched_pct === '' ? null : Number(body.watched_pct) } : {}),
         },
       });
     },
@@ -84,7 +90,8 @@ function VideoView({ d }: { d: VideoDetail }) {
             <img src={ytThumb(v.id, 'hqdefault')} alt="" />
             <span className="play"><PlayIcon size={18} /></span>
             {v.duration_s ? <span className="len">{dur(v.duration_s)}</span> : null}
-            {v.watched_at && <span className="bar-s" title="Watched" />}
+            {v.watched_at && <span className="bar-s" style={{ width: `${v.watched_pct ?? 100}%` }}
+              title={v.watched_pct ? `Watched ${v.watched_pct}%` : 'Watched'} />}
           </a>
           <div className="info">
             <h1>{v.title || v.id}</h1>
@@ -93,8 +100,8 @@ function VideoView({ d }: { d: VideoDetail }) {
                 v.duration_s ? dur(v.duration_s) : null,
                 v.view_count ? `${num(v.view_count)} views` : null,
                 v.published_at ? <span title={v.published_at.slice(0, 10)}>{ago(v.published_at)}</span> : null,
-                d.sources.length ? `from ${d.sources.map((s) => (s === 'sub' ? 'subscriptions' : s === 'WL' ? 'Watch Later' : s === 'history' ? 'Watch History' : s)).join(', ')}` : null,
-                v.watched_at ? `✓ watched ${v.watched_at.slice(0, 10)}` : null,
+                d.sources.length ? `from ${d.sources.map((s) => (s === 'sub' ? 'subscriptions' : s === 'WL' ? 'Watch Later' : s === 'history' ? 'Watch History' : plTitle[s] ?? s)).join(', ')}` : null,
+                v.watched_at ? `✓ watched${v.watched_pct ? ` ${v.watched_pct}%` : ''} ${v.watched_at.slice(0, 10)}` : null,
                 hidden ? 'hidden' : null,
               ]}</Dots>
             </div>
@@ -112,9 +119,9 @@ function VideoView({ d }: { d: VideoDetail }) {
             <div className="acts">
               <button className="red icon" onClick={watch}><PlayIcon />Watch on YouTube</button>
               <VideoRatingSelect videoId={v.id} rating={v.user_rating} onSaved={refresh} />
-              <button className={`ghost ${v.watched_at ? 'cur' : ''}`} onClick={() => update.mutate({ watched: !v.watched_at })}
-                title={v.watched_at ? 'Mark as not watched' : 'I watched this: it leaves the Feed'}>
-                {v.watched_at ? '✓ Watched' : 'Watched'}</button>
+              <WatchedButton watched={!!v.watched_at} pct={v.watched_pct ?? null}
+                onToggle={() => update.mutate({ watched: !v.watched_at })}
+                onPct={(p) => update.mutate({ watched_pct: p ?? '' })} />
               <button className={`ghost ${hidden ? 'cur' : ''}`} onClick={() => update.mutate({ status: hidden ? 'new' : 'hidden' })}
                 title={hidden ? 'Put it back in the Feed' : 'Not interested: it leaves the Feed'}>{hidden ? 'Unhide' : 'Hide'}</button>
             </div>

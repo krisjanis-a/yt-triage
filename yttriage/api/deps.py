@@ -48,6 +48,19 @@ def nav_counts(c) -> dict:
     return {"verdicts": counts}
 
 
+def parse_pct(v) -> int | None:
+    """How much of a video you watched: '' / None = unknown; otherwise an integer 1-100."""
+    if v in (None, ""):
+        return None
+    try:
+        r = int(v)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "watched % must be 1-100")
+    if not 1 <= r <= 100:
+        raise HTTPException(400, "watched % must be 1-100")
+    return r
+
+
 def parse_rating(v) -> int | None:
     """'' / None = unrated; otherwise an integer 0-10."""
     if v in (None, ""):

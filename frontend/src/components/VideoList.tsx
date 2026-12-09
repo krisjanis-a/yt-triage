@@ -11,11 +11,12 @@ import { toast } from '../lib/toast';
 import { Icon, PlayIcon } from './Icon';
 import { CommentButton } from './CommentBox';
 import { VideoRatingSelect } from './RatingSelect';
+import { WatchedButton } from './WatchedButton';
 import { Avatar, Score, VerdictBadge } from './ui';
 import '../styles/videolist.css';
 import type { Layout } from '../lib/prefs';
 
-type Local = Partial<Pick<VideoRow, 'status' | 'watched_at' | 'user_rating'>> & { leaving?: boolean; gone?: boolean };
+type Local = Partial<Pick<VideoRow, 'status' | 'watched_at' | 'watched_pct' | 'user_rating'>> & { leaving?: boolean; gone?: boolean };
 type Row = VideoRow & Local;
 
 /** Whether a video with this status / watched flag belongs in the list for the "show" filter. */
@@ -102,14 +103,32 @@ export function VideoList({ rows, filters, plTitle, stale, layout = 'list' }: {
 
   /** saved: false when the server already did it (opening /out/ marks the video watched). */
   const setWatched = async (v: Row, on: boolean, { undo = true, saved = false } = {}) => {
-    const prev = v.watched_at ?? null;
+    const prev = { watched_at: v.watched_at ?? null, watched_pct: v.watched_pct ?? null };
     const next = on ? new Date().toISOString() : null;
-    place(v, { watched_at: next });
-    if (!saved && !(await save(v.id, { watched: on }, { watched_at: prev }))) return;
+    place(v, { watched_at: next, watched_pct: null });
+    if (!saved && !(await save(v.id, { watched: on }, prev))) return;
     if (undo) toast(on ? 'Marked watched' : 'Marked not watched', {
       type: 'success', ms: 6000,
-      action: { label: 'Undo', fn: () => void setWatched({ ...v, watched_at: next }, !on, { undo: false }) },
+      action: { label: 'Undo', fn: () => void restore({ ...v, watched_at: next, watched_pct: null }, prev) },
     });
+  };
+
+  /** How much of it you watched (null = unknown); marks it watched too. */
+  const setPct = async (v: Row, pct: number | null) => {
+    const prev = { watched_at: v.watched_at ?? null, watched_pct: v.watched_pct ?? null };
+    const next = { watched_at: v.watched_at ?? new Date().toISOString(), watched_pct: pct };
+    place(v, next);
+    if (!(await save(v.id, { watched_pct: pct ?? '' }, prev))) return;
+    toast(pct === null ? 'Watched, amount unknown' : `Watched ${pct}%`, {
+      type: 'success', ms: 6000, action: { label: 'Undo', fn: () => void restore({ ...v, ...next }, prev) },
+    });
+  };
+
+  /** Undo: put the watched state back as it was. */
+  const restore = async (v: Row, prev: Pick<Row, 'watched_at' | 'watched_pct'>) => {
+    if (!prev.watched_at) return setWatched(v, false, { undo: false });
+    place(v, prev);
+    await save(v.id, { watched_pct: prev.watched_pct ?? '' }, { watched_at: v.watched_at, watched_pct: v.watched_pct });
   };
 
   const toggleHidden = async (v: Row, undo = true) => {
@@ -170,13 +189,14 @@ export function VideoList({ rows, filters, plTitle, stale, layout = 'list' }: {
       {view.map((v, i) => (
         <VideoCard key={v.id} v={v} selected={i === sel} filters={filters} plTitle={plTitle}
           onSelect={() => setSel(i)} onWatch={() => watch(v)} onWatched={() => void setWatched(v, !v.watched_at)}
+          onPct={(p) => void setPct(v, p)}
           onHide={() => void toggleHidden(v)} onRated={(r) => patch(v.id, { user_rating: r })} />
       ))}
     </div>
   );
 }
 
-function VideoCard({ v, selected, filters, plTitle, onSelect, onWatch, onWatched, onHide, onRated }: {
+function VideoCard({ v, selected, filters, plTitle, onSelect, onWatch, onWatched, onPct, onHide, onRated }: {
   v: Row;
   selected: boolean;
   filters: VideoFilters;
@@ -184,6 +204,7 @@ function VideoCard({ v, selected, filters, plTitle, onSelect, onWatch, onWatched
   onSelect: () => void;
   onWatch: () => void;
   onWatched: () => void;
+  onPct: (pct: number | null) => void;
   onHide: () => void;
   onRated: (r: number | null) => void;
 }) {
@@ -195,7 +216,8 @@ function VideoCard({ v, selected, filters, plTitle, onSelect, onWatch, onWatched
         <img loading="lazy" src={ytThumb(v.id)} alt="" />
         {v.watched_at && <span className="w">WATCHED</span>}
         {v.duration_s ? <span className="len">{dur(v.duration_s)}</span> : null}
-        {v.watched_at && <span className="bar-s" title="Watched" />}
+        {v.watched_at && <span className="bar-s" style={{ width: `${v.watched_pct ?? 100}%` }}
+          title={v.watched_pct ? `Watched ${v.watched_pct}%` : 'Watched'} />}
       </Link>
       <div className="body">
         <h3>
@@ -239,10 +261,7 @@ function VideoCard({ v, selected, filters, plTitle, onSelect, onWatch, onWatched
           <Link className="btn" to={`/video/${v.id}`}>{v.has_summary ? 'Read summary' : 'Details'}</Link>
           <VideoRatingSelect videoId={v.id} rating={v.user_rating} onSaved={onRated} />
           <CommentButton videoId={v.id} title={v.title} />
-          <button className={`ghost ${v.watched_at ? 'cur' : ''}`} onClick={onWatched}
-            title={v.watched_at ? 'Mark as not watched' : 'I watched this: it leaves the Feed'}>
-            {v.watched_at ? '✓ Watched' : 'Watched'}
-          </button>
+          <WatchedButton watched={!!v.watched_at} pct={v.watched_pct ?? null} onToggle={onWatched} onPct={onPct} />
           <button className={`ghost ${hidden ? 'cur' : ''}`} onClick={onHide}
             title={hidden ? 'Put it back in the Feed' : 'Not interested: it leaves the Feed'}>
             {hidden ? 'Unhide' : 'Hide'}

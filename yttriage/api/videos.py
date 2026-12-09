@@ -5,7 +5,7 @@ from fastapi.responses import PlainTextResponse
 from .. import core, db, runner
 from ..config import load_config
 from ..youtube import links as linkmod
-from .deps import AVATAR_SQL, conn, json_list, parse_rating, render_md, row, rows
+from .deps import AVATAR_SQL, conn, json_list, parse_pct, parse_rating, render_md, row, rows
 
 router = APIRouter(tags=["videos"])
 
@@ -15,7 +15,7 @@ ORDERS = {"score": "v.score IS NULL, v.score DESC, v.published_at DESC, v.id",
           "newest": "v.published_at DESC, v.id", "oldest": "v.published_at ASC, v.id",
           "shortest": "v.duration_s IS NULL, v.duration_s ASC, v.id", "position": "s.position ASC, v.id"}
 LIST_COLS = ("v.id, v.title, v.channel_id, v.channel_title, v.published_at, v.duration_s, v.verdict, v.score, v.reason, "
-             "v.topics, v.status, v.user_rating, v.watched_at")
+             "v.topics, v.status, v.user_rating, v.watched_at, v.watched_pct")
 # Feed "show" filter
 SHOWS = {"unwatched": db.OPEN_SQL, "watched": "v.watched_at IS NOT NULL", "hidden": "v.status='hidden'", "all": ""}
 
@@ -114,8 +114,13 @@ def update_video(vid: str, body: dict = Body(...)):
             db.set_triage(c, vid, body["verdict"], body.get("score"), body.get("reason", "set by you"), None, "user")
         if "notes" in body:
             c.execute("UPDATE videos SET notes=? WHERE id=?", (str(body["notes"])[:5000], vid))
-        if "watched" in body:  # watched videos leave the Feed's default view
-            c.execute("UPDATE videos SET watched_at=? WHERE id=?", (db.now() if body["watched"] else None, vid))
+        # watched videos leave the Feed's default view; watched_pct (1-100, '' = unknown) also marks it watched
+        if "watched" in body and not body["watched"]:
+            c.execute("UPDATE videos SET watched_at=NULL, watched_pct=NULL WHERE id=?", (vid,))
+        elif "watched" in body or "watched_pct" in body:
+            pct = parse_pct(body.get("watched_pct"))
+            stamp = "?" if "watched" in body else "coalesce(watched_at, ?)"
+            c.execute(f"UPDATE videos SET watched_at={stamp}, watched_pct=? WHERE id=?", (db.now(), pct, vid))
         c.commit()
     return {"ok": True}
 

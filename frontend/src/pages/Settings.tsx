@@ -86,7 +86,8 @@ function Kpis({ o }: { o: SettingsOverview }) {
       <Kpi label="Channels" value={num(o.channels)} ring={pct(o.rated_channels, o.channels)} ringTitle="rated"
         sub={<>{num(o.rated_channels)} rated · {num(o.playlists)} playlists</>} />
       <Kpi label="Watched" value={num(o.history)} tone="accent" icon="◷"
-        sub={<><b className="up">+{num(o.history_7d)}</b> in the last 7 days</>} />
+        sub={<span title={`Estimated: length × how much you watched; watches without a percent count as ${o.watch.assumed_pct}%`}>
+          <b className="up">+{num(o.history_7d)}</b> · ≈ {o.watch.h7.toFixed(1)} h in the last 7 days</span>} />
       <Kpi label="AI spend · 30 days" value={usd(o.ai.d30.cost)} tone="summary" icon="$"
         sub={<>{num(o.ai.d30.calls)} calls · today {usd(o.ai.today.cost)}</>} />
       <Kpi label="YouTube changes" value={num(o.changes_done)} tone="brand" icon="✓"
@@ -185,6 +186,7 @@ function VerdictPanel({ o }: { o: SettingsOverview }) {
 
 const SERIES = {
   viewed: { label: 'Watched', unit: (n: number) => `${num(n)} videos watched`, fmt: num },
+  hours: { label: 'Watch time', unit: (n: number) => `≈ ${n.toFixed(1)} h watched`, fmt: (n: number) => `${n.toFixed(1)} h` },
   triaged: { label: 'Triaged', unit: (n: number) => `${num(n)} videos triaged`, fmt: num },
   cost: { label: 'AI cost', unit: (n: number) => `${usd(n)} AI cost`, fmt: usd },
 } as const;
@@ -194,7 +196,7 @@ function ActivityPanel({ o }: { o: SettingsOverview }) {
   const [s, setS] = useState<SeriesKey>('viewed');
   const [hover, setHover] = useState<number | null>(null);
   const vals = o.daily.map((d) => d[s]);
-  const max = Math.max(...vals, s === 'cost' ? 0.01 : 1);
+  const max = Math.max(...vals, s === 'cost' ? 0.01 : s === 'hours' ? 0.5 : 1);
   const total = vals.reduce((a, b) => a + b, 0);
   const avg = total / (vals.length || 1);
   const peakI = vals.indexOf(Math.max(...vals));
@@ -215,7 +217,7 @@ function ActivityPanel({ o }: { o: SettingsOverview }) {
       </header>
       <div className="act-stats">
         <div><span className="muted small">Total</span><b>{SERIES[s].fmt(total)}</b></div>
-        <div><span className="muted small">Daily average</span><b>{s === 'cost' ? usd(avg) : avg.toFixed(1)}</b></div>
+        <div><span className="muted small">Daily average</span><b>{s === 'cost' ? usd(avg) : s === 'hours' ? `${avg.toFixed(1)} h` : avg.toFixed(1)}</b></div>
         <div><span className="muted small">Peak</span><b>{SERIES[s].fmt(vals[peakI] ?? 0)}</b>
           {vals[peakI] ? <span className="muted small"> on {label(o.daily[peakI].day)}</span> : null}</div>
       </div>

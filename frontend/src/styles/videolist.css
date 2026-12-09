@@ -15,7 +15,7 @@
   .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
   .thumb .len { position:absolute; right:6px; bottom:9px; background:rgba(0,0,0,.8); color:#fff; font-size:12px; font-weight:500;
                 padding:1px 4px; border-radius:4px; }
-  .thumb .bar-s { position:absolute; left:0; right:0; bottom:0; height:4px; background:var(--brand); }
+  .thumb .bar-s { position:absolute; left:0; width:100%; bottom:0; height:4px; background:var(--brand); }
   .thumb .w { position:absolute; left:6px; top:6px; background:rgba(0,0,0,.8); color:#fff; font-size:11px; font-weight:600;
               padding:1px 6px; border-radius:4px; letter-spacing:.3px; }
   .vid .body { flex:1; min-width:0; padding-top:2px; }

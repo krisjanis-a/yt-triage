@@ -312,6 +312,9 @@ def _migrate(conn):
     if "watched_at" not in vcols:  # your own "I watched this" flag; informational only, changes nothing else
         conn.execute("ALTER TABLE videos ADD COLUMN watched_at TEXT")
         conn.commit()
+    if "watched_pct" not in vcols:  # how much of it you watched, 1-100 %; NULL = unknown (watch time assumes a default)
+        conn.execute("ALTER TABLE videos ADD COLUMN watched_pct INTEGER CHECK (watched_pct BETWEEN 1 AND 100)")
+        conn.commit()
     if "user_rating" not in vcols:  # your 0-10 rating of the video; no score effect yet, the LLM can read it
         conn.execute("ALTER TABLE videos ADD COLUMN user_rating INTEGER CHECK (user_rating BETWEEN 0 AND 10)")
         conn.commit()

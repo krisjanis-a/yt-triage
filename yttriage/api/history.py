@@ -6,7 +6,7 @@ from fastapi import APIRouter, Body, File, HTTPException, Query, UploadFile
 
 from .. import core, db, llm, runner
 from ..config import cookies_path, load_config, youtube_api_key
-from .deps import conn, parse_rating, rows
+from .deps import conn, parse_pct, parse_rating, rows
 
 router = APIRouter(tags=["history"])
 
@@ -94,7 +94,9 @@ def history(q: str = "", channel: str = "", start: str = "", end: str = "", orde
             dates.append((f"{H_AT} >= ?", [_utc_midnight(d0)]))
         if d1:
             dates.append((f"{H_AT} < ?", [_utc_midnight(d1 + timedelta(days=1))]))
-        FROM = "FROM watch_history h LEFT JOIN history_meta hm ON hm.video_id=h.video_id"
+        FROM = ("FROM watch_history h LEFT JOIN history_meta hm ON hm.video_id=h.video_id "
+                "LEFT JOIN videos v ON v.id=h.video_id")
+        secs = core.watch_secs_sql(cfg)  # estimated seconds watched per history entry
 
         def where(parts):
             return " AND ".join(["1=1", *(p for p, _ in parts)]), [a for _, xs in parts for a in xs]
@@ -149,16 +151,25 @@ def history(q: str = "", channel: str = "", start: str = "", end: str = "", orde
         months = []
         if not rows_only:
             tl_w, tl_a = where(tl_filter if hits is not None else filt)
-            months = c.execute(f"{cte}SELECT substr({H_AT}, 1, 7) AS m, count(*) AS n {FROM} {join} WHERE {tl_w} "
-                               "GROUP BY m ORDER BY m", [*cte_args, *tl_a]).fetchall()
+            months = c.execute(f"{cte}SELECT substr({H_AT}, 1, 7) AS m, count(*) AS n, sum({secs}) AS s {FROM} {join} "
+                               f"WHERE {tl_w} GROUP BY m ORDER BY m", [*cte_args, *tl_a]).fetchall()
         w, wa = where(filt if hits is not None else filt + dates)
         args = [*cte_args, *wa]
         total = c.execute(f"{cte}SELECT count(DISTINCT h.video_id) {FROM} {join} WHERE {w}", args).fetchone()[0]
+        watch = None
+        if not rows_only:  # estimated watch time of everything listed (re-watches count again)
+            watch = dict(c.execute(
+                f"""{cte}SELECT coalesce(sum({secs}), 0) AS s, count(*) AS entries,
+                       coalesce(sum(v.watched_pct IS NOT NULL), 0) AS known,
+                       coalesce(sum(coalesce(v.duration_s, hm.duration_s) IS NULL), 0) AS no_length
+                    {FROM} {join} WHERE {w}""", args).fetchone())
+            watch["assumed_pct"] = core.assumed_pct(cfg)
+            watch["max_s"] = core.max_watch_s(cfg)
         sel = f"""{cte}SELECT h.video_id, max(h.title) AS title, max(h.channel_id) AS channel_id,
                    max(h.channel_title) AS channel_title, max({H_AT}) AS at, max(h.watched_at<>'') AS exact,
-                   count(*) AS times, v.id IS NOT NULL AS tracked, v.verdict, v.score, v.user_rating,
+                   count(*) AS times, v.id IS NOT NULL AS tracked, v.verdict, v.score, v.user_rating, v.watched_pct,
                    coalesce(v.duration_s, hm.duration_s) AS duration_s, hm.available
-            {FROM} LEFT JOIN videos v ON v.id=h.video_id {join} WHERE {w} GROUP BY h.video_id"""
+            {FROM} {join} WHERE {w} GROUP BY h.video_id"""
         if hits is not None:  # meaning: rank in Python by similarity (or by date if asked), then page
             found = rows(c.execute(sel, args))
             found.sort(key=lambda r: r["video_id"])  # stable tiebreak, so pages never repeat or skip a video
@@ -183,23 +194,26 @@ def history(q: str = "", channel: str = "", start: str = "", end: str = "", orde
 
     # timeline: every month from the first to the last match, zeros included
     timeline, peak = [], max((m["n"] for m in months), default=0)
+    peak_s = max((m["s"] or 0 for m in months), default=0)
     if months:
         counts = {m["m"]: m["n"] for m in months}
+        hours = {m["m"]: round((m["s"] or 0) / 3600, 2) for m in months}
         y, mo = map(int, months[0]["m"].split("-"))
         ly, lmo = map(int, months[-1]["m"].split("-"))
         sel0 = d0.strftime("%Y-%m") if d0 else ""
         sel1 = d1.strftime("%Y-%m") if d1 else ""
         while (y, mo) <= (ly, lmo):
             k = f"{y:04d}-{mo:02d}"
-            timeline.append({"m": k, "y": y, "mo": mo, "n": counts.get(k, 0),
+            timeline.append({"m": k, "y": y, "mo": mo, "n": counts.get(k, 0), "h": hours.get(k, 0),
                              "sel": bool(d0 or d1) and (not sel0 or k >= sel0) and (not sel1 or k <= sel1)})
             y, mo = (y + 1, 1) if mo == 12 else (y, mo + 1)
     years: list[dict] = []
     for t in timeline:
         if not years or years[-1]["y"] != t["y"]:
-            years.append({"y": t["y"], "months": 0, "n": 0})
+            years.append({"y": t["y"], "months": 0, "n": 0, "h": 0})
         years[-1]["months"] += 1
         years[-1]["n"] += t["n"]
+        years[-1]["h"] += t["h"]
 
     return {
         "days": days, "total": total, "offset": offset, "more": more, "page": page, "pages": max(1, -(-total // PAGE)),
@@ -207,7 +221,8 @@ def history(q: str = "", channel: str = "", start: str = "", end: str = "", orde
         # normalized filters (dates swapped if reversed, unknown lengths dropped)
         "filters": {"q": q, "channel": channel, "start": d0.isoformat() if d0 else "", "end": d1.isoformat() if d1 else "",
                     "length": length},
-        "channel_title": ch_title, "timeline": timeline, "years": years, "peak": peak, "top": top,
+        "channel_title": ch_title, "timeline": timeline, "years": years, "peak": peak, "peak_h": round(peak_s / 3600, 2),
+        "top": top, "watch": watch,
         "stats": stats, "cover": cover, "has_cookies": cookies_path(cfg) is not None,
         "has_key": bool(youtube_api_key()), "cookies_file": cfg["youtube"]["cookies_file"],
     }
@@ -253,6 +268,22 @@ def history_rate(vid: str, body: dict = Body(...)):
         elif db.video(c, vid) is None:
             return {"ok": True, "added": False}
         c.execute("UPDATE videos SET user_rating=? WHERE id=?", (rating, vid))
+        c.commit()
+    return {"ok": True, "added": added}
+
+
+@router.post("/history/{vid}/progress")
+def history_progress(vid: str, body: dict = Body(...)):
+    """How much of a history video you watched, 1-100 % ('' / None = unknown, counted at the assumed %).
+    Setting it on an untracked video adds it to yt-triage first; clearing never adds one."""
+    pct = parse_pct(body.get("watched_pct"))
+    with conn() as c:
+        added = False
+        if pct is not None:
+            added = _track(c, vid)
+        elif db.video(c, vid) is None:
+            return {"ok": True, "added": False}
+        c.execute("UPDATE videos SET watched_pct=?, watched_at=coalesce(watched_at, ?) WHERE id=?", (pct, db.now(), vid))
         c.commit()
     return {"ok": True, "added": added}
 

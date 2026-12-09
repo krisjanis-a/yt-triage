@@ -21,9 +21,20 @@ History is not added to the triage queue, so it costs nothing. Videos already in
 
 ## How do the timeline and filters work?
 <!-- id: history-timeline; pages: /history -->
-The month bars show how much you watched; click one to narrow to that month. The timeline follows your search, so
+The month bars show how much you watched: number of watches, or estimated hours with **Hours** under the
+timeline. Click one to narrow to that month. The timeline follows your search, so
 it shows *when* you watched a topic. Also filter by dates, channel (click a channel name) and length. Badges above
 the list show active filters; ✕ clears one.
+
+## How is watch time estimated?
+<!-- id: watch-time; pages: /history /settings -->
+For every watch: the video's length × how much of it you watched. Set the percent with **▾** next to **Watched**
+(or **✓ Watched** on a History row). YouTube doesn't say how much you watched, so watches without your own percent,
+including all older history, count as **100%**; change that with `assume_watched_pct` in `config.toml`. One watch
+counts at most 4 hours (`max_watch_hours`), because 24/7 live streams report years as their length. Re-watches
+count again. Videos without a known length (look up details first) are left out and the line above the list says
+how many. It is shown with ≈: above the History list, per day, in the timeline (**Hours**) and on **Settings**
+(**Watched** tile and **Watch time** in the activity chart).
 
 ## What do Look up details and Index for meaning search do?
 <!-- id: history-setup; pages: /history -->

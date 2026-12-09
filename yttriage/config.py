@@ -8,7 +8,8 @@ CONFIG_PATH = Path(os.environ.get("YTTRIAGE_CONFIG", ROOT / "config.toml"))
 
 DEFAULTS = {
     "general": {"host": "127.0.0.1", "port": 8792, "db_path": "data/yttriage.db",
-                "poll_interval_minutes": 120, "max_age_days": 14},
+                "poll_interval_minutes": 120, "max_age_days": 14, "assume_watched_pct": 100,
+                "max_watch_hours": 4},
     "youtube": {"cookies_file": "data/cookies.txt", "transcript_languages": ["en"], "comments_per_video": 10,
                 "subscription_sync_hours": 24, "oauth_redirect": ""},
     "llm": {"provider": "anthropic", "base_url": "", "triage_model": "claude-opus-5-5",

@@ -44,6 +44,8 @@ export interface VideoRow {
   status: Status;
   user_rating: number | null;
   watched_at: string | null;
+  /** how much of it you watched, 1-100; null = unknown (watch time assumes a default) */
+  watched_pct: number | null;
   has_summary: boolean;
   channel_thumb: string;
   sources: string[];
@@ -165,8 +167,19 @@ export interface HistoryRow {
   verdict: Verdict | null;
   score: number | null;
   user_rating: number | null;
+  watched_pct: number | null;
   duration_s: number | null;
   available: number | null;
+}
+
+export interface WatchTotals {
+  s: number;
+  entries: number;
+  known: number;
+  no_length: number;
+  assumed_pct: number;
+  /** one watch counts at most this many seconds (live streams report years) */
+  max_s: number;
 }
 
 export interface HistoryFilters {
@@ -195,9 +208,13 @@ export interface HistoryData extends HistoryRows {
   meaning_k: number;
   filters: HistoryFilters;
   channel_title: string;
-  timeline: { m: string; y: number; mo: number; n: number; sel: boolean }[];
-  years: { y: number; months: number; n: number }[];
+  timeline: { m: string; y: number; mo: number; n: number; h: number; sel: boolean }[];
+  years: { y: number; months: number; n: number; h: number }[];
   peak: number;
+  peak_h: number;
+  /** estimated watch time of everything listed: s seconds over `entries` watches, `known` of them with your %,
+   *  `no_length` without a known length (not counted) */
+  watch: WatchTotals;
   top: { channel_id: string; title: string; n: number }[];
   stats: { entries: number; videos: number; first: string | null; last: string | null };
   cover: { videos: number; looked_up: number; unavailable: number; embedded: number };
@@ -378,10 +395,11 @@ export interface SettingsOverview {
   transcripts: number;
   history: number;
   history_7d: number;
+  watch: { h7: number; h30: number; known_30d: number; entries_30d: number; assumed_pct: number };
   changes_done: number;
   changes_open: number;
   ai: { d30: UsageTotal; today: UsageTotal; all: UsageTotal };
-  daily: { day: string; viewed: number; triaged: number; cost: number }[];
+  daily: { day: string; viewed: number; hours: number; triaged: number; cost: number }[];
   last_runs: RunRow[];
   failed_24h: number;
 }

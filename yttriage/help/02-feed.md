@@ -49,6 +49,15 @@ appears, or press **✓ Watched** again.
 Both take the video out of the Feed. **Watched** means you saw it; **Hide** means "not interested". Find them again
 with *Which videos → Watched* or *Hidden*, and press the button again to undo. Neither changes anything on YouTube.
 
+## How do I say how much of a video I watched?
+<!-- id: watched-amount; pages: / /video/ /channel/ /history -->
+Press **▾** next to **Watched** and pick **10% / 25% / 50% / 75% / 100%**, or type your own percent and press **Set**.
+It marks the video watched too, so it leaves the Feed, and the bar under the thumbnail shows how far you got. The
+percent is only used to estimate your watch time on **History** and **Settings**
+(see [How is watch time estimated?](/help#watch-time)). A plain **Watched** click keeps the amount unknown;
+**Don't know** forgets one you set.
+On **History**, press **✓ Watched** on a row to set it.
+
 ## Are there keyboard shortcuts?
 <!-- id: shortcuts; pages: / /channel/ -->
 Yes, in video lists: **j / k** next / previous, **Enter** details, **o** watch on YouTube (marks watched),

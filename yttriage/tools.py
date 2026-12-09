@@ -26,6 +26,8 @@ def _row(r) -> dict[str, Any]:
         d["status"] = r["status"]
     if r["watched_at"]:
         d["watched"] = r["watched_at"][:10]
+        if "watched_pct" in r.keys() and r["watched_pct"] is not None:
+            d["watched_pct"] = r["watched_pct"]
     if r["user_rating"] is not None:
         d["user_rating"] = r["user_rating"]
     return d

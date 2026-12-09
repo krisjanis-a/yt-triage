@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Body, HTTPException
 
-from .. import db, llm, profile_suggest, runner, usage
+from .. import core, db, llm, profile_suggest, runner, usage
 from ..config import cookies_path, load_config, youtube_api_key
 from .deps import conn, nav_counts, rows
 
@@ -17,10 +17,23 @@ def _overview(c, cfg: dict) -> dict:
     one = lambda sql, *a: c.execute(sql, a).fetchone()[0]  # noqa: E731
     days = 30
     start = (datetime.now() - timedelta(days=days - 1)).date().isoformat()
-    # watch history per local day; yt-dlp entries have no timestamp, so their import time stands in
-    viewed = {r[0]: r[1] for r in c.execute(
-        """SELECT date(coalesce(nullif(watched_at, ''), imported_at), 'localtime') d, count(*) FROM watch_history
-           WHERE d >= ? GROUP BY d""", (start,))}
+    # watches per local day: watch history (yt-dlp entries have no timestamp, so their import time stands in) plus
+    # videos you marked watched here that aren't in the history (yet); seconds = length x watched % (or the assumed %)
+    secs = core.watch_secs_sql(cfg)
+    per_day = c.execute(
+        f"""SELECT d, count(*), sum(s), sum(known) FROM (
+              SELECT date(coalesce(nullif(h.watched_at, ''), h.imported_at), 'localtime') d, {secs} s,
+                     v.watched_pct IS NOT NULL known
+              FROM watch_history h LEFT JOIN history_meta hm ON hm.video_id=h.video_id
+                   LEFT JOIN videos v ON v.id=h.video_id
+              UNION ALL
+              SELECT date(v.watched_at, 'localtime') d, {secs} s, v.watched_pct IS NOT NULL known
+              FROM videos v LEFT JOIN history_meta hm ON hm.video_id=v.id
+              WHERE v.watched_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM watch_history w WHERE w.video_id=v.id))
+            WHERE d >= ? GROUP BY d""", (start,)).fetchall()
+    viewed = {r[0]: r[1] for r in per_day}
+    watch_s = {r[0]: r[2] or 0 for r in per_day}
+    known = sum(r[3] or 0 for r in per_day)
     triaged = {r[0]: r[1] for r in c.execute(
         "SELECT date(triaged_at, 'localtime') d, count(*) FROM videos WHERE d >= ? GROUP BY d", (start,))}
     u = usage.stats(c, cfg, days)
@@ -41,10 +54,14 @@ def _overview(c, cfg: dict) -> dict:
         "transcripts": one("SELECT count(*) FROM transcripts WHERE error IS NULL"),
         "history": one("SELECT count(*) FROM watch_history"),
         "history_7d": sum(viewed.get(d, 0) for d in day_list[-7:]),
+        "watch": {"h7": sum(watch_s.get(d, 0) for d in day_list[-7:]) / 3600,
+                  "h30": sum(watch_s.values()) / 3600, "known_30d": known, "entries_30d": sum(viewed.values()),
+                  "assumed_pct": core.assumed_pct(cfg)},
         "changes_done": one("SELECT count(*) FROM pending_changes WHERE status='done'"),
         "changes_open": one("SELECT count(*) FROM pending_changes WHERE status IN ('proposed', 'approved')"),
         "ai": {"d30": u["totals"]["d30"], "today": u["totals"]["today"], "all": u["totals"]["all"]},
-        "daily": [{"day": d, "viewed": viewed.get(d, 0), "triaged": triaged.get(d, 0), "cost": spend.get(d, 0.0)}
+        "daily": [{"day": d, "viewed": viewed.get(d, 0), "hours": round(watch_s.get(d, 0) / 3600, 2),
+                   "triaged": triaged.get(d, 0), "cost": spend.get(d, 0.0)}
                   for d in day_list],
         "last_runs": last_by_kind,
         "failed_24h": one("SELECT count(*) FROM runs WHERE ok=0 AND started >= ?",

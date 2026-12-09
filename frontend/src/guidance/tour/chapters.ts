@@ -37,7 +37,7 @@ export const CHAPTERS: Chapter[] = [
     }],
   },
   {
-    id: 'feed', title: 'The Feed', version: 1,
+    id: 'feed', title: 'The Feed', version: 2,
     summary: 'Verdicts, filters and what to do with each video.',
     segments: [{
       url: () => '/', match: exact('/'),
@@ -49,7 +49,7 @@ export const CHAPTERS: Chapter[] = [
         { anchor: 'video.why', title: 'Why this verdict', side: 'bottom', optional: true,
           body: 'The AI’s one-line reason. It only reads the title, channel, length, description and top comments, plus your profile and channel rating.' },
         { anchor: 'video.actions', title: 'Act on a video', side: 'top', optional: true,
-          body: 'Watch opens YouTube and marks it watched. Details shows the summary. Rate and comment are private notes. Watched and Hide take it out of the Feed.' },
+          body: 'Watch opens YouTube and marks it watched. Details shows the summary. Rate and comment are private notes. Watched and Hide take it out of the Feed; ▾ next to Watched says how much you saw.' },
         { anchor: 'feed.shortcuts', title: 'Keyboard', side: 'bottom', align: 'end',
           body: 'j / k to move, Enter for details, o to watch, w for watched, x to hide.' },
       ],
@@ -110,7 +110,7 @@ export const CHAPTERS: Chapter[] = [
     ],
   },
   {
-    id: 'history', title: 'History', version: 1,
+    id: 'history', title: 'History', version: 2,
     summary: 'Searching everything you watched, by words or meaning.',
     segments: [{
       url: () => '/history', match: exact('/history'),
@@ -118,7 +118,7 @@ export const CHAPTERS: Chapter[] = [
         { anchor: 'history.search', title: 'Search your history', side: 'bottom',
           body: 'Text finds the words; Meaning finds videos about something, even in other words (“guy restoring an old boat”).' },
         { anchor: 'history.timeline', title: 'Timeline', side: 'bottom', optional: true,
-          body: 'How much you watched per month. It follows your search, so it shows when you watched a topic. Click a month to narrow.' },
+          body: 'How much you watched per month, as watches or estimated hours. It follows your search, so it shows when you watched a topic. Click a month to narrow.' },
         { anchor: 'history.sources', title: 'Sources & indexing', side: 'top',
           body: 'Import Google Takeout or sync recent history, then look up details and build the meaning-search index once.' },
       ],

@@ -3,10 +3,11 @@ import { Link, useLocation, useNavigate } from 'react-router';
 
 import { post, upload } from '../api/client';
 import { keys, queryClient, useHistory } from '../api/queries';
-import type { HistoryData, HistoryDay, HistoryRow, HistoryRows } from '../api/types';
+import type { HistoryData, HistoryDay, HistoryRow, HistoryRows, WatchTotals } from '../api/types';
 import { CommentButton } from '../components/CommentBox';
 import { LayoutToggle } from '../components/LayoutToggle';
 import { VideoRatingSelect } from '../components/RatingSelect';
+import { WatchedButton } from '../components/WatchedButton';
 import { Async, LoadMore, Score, useTitle, VerdictBadge } from '../components/ui';
 import { dur, localdate, num, ytThumb } from '../lib/format';
 import { kick } from '../lib/jobs';
@@ -15,6 +16,15 @@ import { toast } from '../lib/toast';
 import '../styles/history.css';
 
 const LN: Record<string, string> = { u1: '< 1 min', '1-4': '1–4 min', '4-20': '4–20 min', '20-60': '20–60 min', '60+': '1 h +' };
+/** Estimated watch time as "3 h 20 min" / "45 min". */
+export const hm = (s: number) => {
+  const m = Math.round(s / 60);
+  return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
+};
+/** One row's estimated seconds: length (capped) x your % (or the assumed one), once per listed watch. */
+const rowSecs = (r: HistoryRow, w: WatchTotals) =>
+  Math.min(r.duration_s ?? 0, w.max_s) * ((r.watched_pct ?? w.assumed_pct) / 100);
+
 const MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 type UrlState = { q: string; channel: string; start: string; end: string; length: string[]; mode: string; order: string };
@@ -95,6 +105,7 @@ function HistoryView({ d, stale, more }: { d: HistoryData; stale: boolean; more:
             <LayoutToggle value={layout} onChange={setLayout} />
           </div>
           {d.note && <p className="err small">{d.note}</p>}
+          {d.watch.entries > 0 && <WatchTime w={d.watch} filtered={filtered} />}
           {filtered && (
             <div className="chips2 small">
               <span className="muted">{num(d.total)} video{d.total !== 1 && 's'}</span>
@@ -116,7 +127,13 @@ function HistoryView({ d, stale, more }: { d: HistoryData; stale: boolean; more:
           <Timeline d={d} url={url} filtered={filtered} />
           {d.days.map((g, i) => (
             <div key={`${g.day}-${i}`}>
-              {g.day && <h2 className="day">{g.day}</h2>}
+              {g.day && (
+                <h2 className="day">{g.day}
+                  <span className="muted small day-time" title="Estimated watch time of the videos listed for this day">
+                    ≈ {hm(g.rows.reduce((a, r) => a + rowSecs(r, d.watch), 0))}
+                  </span>
+                </h2>
+              )}
               <div className={`hlist ${layout}`}>
                 {g.rows.map((r) => <HistoryItem key={r.video_id} r={r} url={url} />)}
               </div>
@@ -169,17 +186,34 @@ function SearchBar({ d, url }: { d: HistoryData; url: ReturnType<typeof makeUrl>
   );
 }
 
+/** Estimated watch time of what's listed, and how much of it rests on your own percentages. */
+function WatchTime({ w, filtered }: { w: WatchTotals; filtered: boolean }) {
+  const exact = Math.round((100 * w.known) / w.entries);
+  return (
+    <p className="muted small watch-time"
+      title={`Length × how much you watched. Watches without a percent count as ${w.assumed_pct}% (set it with Watched on a video); one watch counts at most ${Math.round(w.max_s / 360) / 10} h. Re-watches count again.`}>
+      ≈ <b>{hm(w.s)}</b> watched{filtered ? ' in this view' : ' in total'} · estimated
+      {' '}({w.known ? `${exact < 1 ? '<1' : exact}% with your own percent` : `unknown amounts count as ${w.assumed_pct}%`}
+      {w.no_length ? `; ${num(w.no_length)} without a known length not counted` : ''})
+    </p>
+  );
+}
+
 function Timeline({ d, url, filtered }: { d: HistoryData; url: ReturnType<typeof makeUrl>; filtered: boolean }) {
+  const [unit, setUnit] = usePref('history.timeline', 'n', ['n', 'h'] as const);
   if (d.timeline.length <= 1) return null;
   const f = d.filters;
+  const hours = unit === 'h';
+  const peak = hours ? d.peak_h : d.peak;
+  const tip = (n: number, h: number) => `${num(n)} watch${n !== 1 ? 'es' : ''} · ≈ ${hm(h * 3600)}`;
   return (
     <>
       <div className={`tl ${f.start || f.end ? 'has-sel' : ''}`} data-tour="history.timeline">
         <div className="bars">
           {d.timeline.map((t) => (
             <Link key={t.m} to={url({ start: t.m, end: t.m })} className={`${t.sel ? 'sel' : ''} ${t.n ? '' : 'zero'}`}
-              title={`${MN[t.mo - 1]} ${t.y} · ${num(t.n)} watch${t.n !== 1 ? 'es' : ''}`}>
-              <span style={{ ['--h' as string]: `${d.peak ? Math.round((1000 * t.n) / d.peak) / 10 : 0}%` }} />
+              title={`${MN[t.mo - 1]} ${t.y} · ${tip(t.n, t.h)}`}>
+              <span style={{ ['--h' as string]: `${peak ? Math.round((1000 * (hours ? t.h : t.n)) / peak) / 10 : 0}%` }} />
             </Link>
           ))}
         </div>
@@ -187,7 +221,7 @@ function Timeline({ d, url, filtered }: { d: HistoryData; url: ReturnType<typeof
           {d.years.map((y) => (
             <Link key={y.y} to={url({ start: String(y.y), end: String(y.y) })} style={{ flexGrow: y.months }}
               className={f.start.slice(0, 4) === String(y.y) && f.end.slice(0, 4) === String(y.y) ? 'sel' : ''}
-              title={`${y.y} · ${num(y.n)} watches`}>
+              title={`${y.y} · ${tip(y.n, y.h)}`}>
               {y.months >= 3 ? y.y : ''}
             </Link>
           ))}
@@ -195,6 +229,11 @@ function Timeline({ d, url, filtered }: { d: HistoryData; url: ReturnType<typeof
       </div>
       <p className="muted small tl-note">
         {(f.q || f.channel) && filtered && 'Where your matches are over time. '}Click a month or year to narrow the list.
+        <span className="spacer" />
+        <span className="seg small" title="Bar height: number of watches or estimated watch time">
+          <button className={hours ? '' : 'primary'} onClick={() => setUnit('n')}>Watches</button>
+          <button className={hours ? 'primary' : ''} onClick={() => setUnit('h')}>Hours</button>
+        </span>
       </p>
     </>
   );
@@ -205,11 +244,13 @@ function Timeline({ d, url, filtered }: { d: HistoryData; url: ReturnType<typeof
 function HistoryItem({ r, url }: { r: HistoryRow; url: ReturnType<typeof makeUrl> }) {
   const [tracked, setTracked] = useState(r.tracked);
   const [rating, setRating] = useState(r.user_rating);
+  const [pct, setPct] = useState(r.watched_pct);
   const [server, setServer] = useState(r);
   if (server !== r) {  // refetched row: take the server's values
     setServer(r);
     setTracked(r.tracked);
     setRating(r.user_rating);
+    setPct(r.watched_pct);
   }
   const yt = `https://www.youtube.com/watch?v=${r.video_id}`;
   const path = `/api/history/${encodeURIComponent(r.video_id)}`;
@@ -234,6 +275,19 @@ function HistoryItem({ r, url }: { r: HistoryRow; url: ReturnType<typeof makeUrl
     const res = await post<{ added: boolean }>(`${path}/rate`, { user_rating: value });
     if (res.added) added();
   };
+  const progress = async (value: number | null) => {
+    const prev = pct;
+    setPct(value);
+    try {
+      const res = await post<{ added: boolean }>(`${path}/progress`, { watched_pct: value ?? '' });
+      if (res.added) added();
+      void queryClient.invalidateQueries({ queryKey: ['history'], refetchType: 'none' });  // totals are stale now
+      void queryClient.invalidateQueries({ queryKey: keys.settings, refetchType: 'none' });
+    } catch (e) {
+      setPct(prev);
+      toast((e as Error).message, { type: 'error', title: 'Not saved' });
+    }
+  };
   const comment = async (text: string) => {
     if ((await post<{ added: boolean }>(`${path}/notes`, { notes: text })).added) added();
   };
@@ -247,6 +301,7 @@ function HistoryItem({ r, url }: { r: HistoryRow; url: ReturnType<typeof makeUrl
       {videoLink(<>
         <img loading="lazy" src={ytThumb(r.video_id)} alt="" />
         {r.duration_s ? <span className="len">{dur(r.duration_s)}</span> : null}
+        {pct !== null && <span className="bar-s" style={{ width: `${pct}%` }} title={`Watched ${pct}%`} />}
       </>, 'thumb')}
       <div className="body">
         <h3>{videoLink(r.title)}</h3>
@@ -268,6 +323,7 @@ function HistoryItem({ r, url }: { r: HistoryRow; url: ReturnType<typeof makeUrl
             : <a className="btn" href={yt} target="_blank" rel="noopener" title="Open on YouTube">YouTube</a>}
           <VideoRatingSelect videoId={r.video_id} rating={rating} save={rate} onSaved={setRating} />
           <CommentButton videoId={r.video_id} title={r.title} save={comment} />
+          <WatchedButton watched pct={pct} onPct={(p) => void progress(p)} />
           {!tracked && (
             <button className="ghost" onClick={() => void track()}
               title="Add to yt-triage (untriaged, marked watched, source Watch History) to triage, summarize or search it. Rating it does this too.">

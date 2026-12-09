@@ -115,3 +115,110 @@ def test_notes_endpoint_returns_one_videos_comment(client):
     c.execute("UPDATE videos SET notes='keep this' WHERE id='sub1'")
     c.commit()
     assert tc.get("/api/video/sub1/notes").json() == {"notes": "keep this", "tracked": True}
+
+
+# ── how much you watched + estimated watch time ──
+
+@pytest.fixture
+def assume_full(monkeypatch):
+    """Watch time tests assume the default 100 %, whatever the local config.toml says."""
+    real = history.load_config
+
+    def cfg():
+        c = real()
+        c["general"]["assume_watched_pct"] = 100
+        c["general"]["max_watch_hours"] = 4
+        return c
+    monkeypatch.setattr(history, "load_config", cfg)
+    return cfg
+
+
+def test_progress_on_an_untracked_video_adds_it_and_keeps_the_watch_time(client):
+    tc, open_db = client
+    r = tc.post("/api/history/ok1/progress", json={"watched_pct": 40})
+    assert r.status_code == 200 and r.json()["added"] is True
+    v = db.video(open_db(), "ok1")
+    assert v["watched_pct"] == 40 and v["watched_at"] == "2026-01-05T10:00:00+00:00"
+    assert tc.post("/api/history/ok1/progress", json={"watched_pct": ""}).json()["added"] is False
+    assert db.video(open_db(), "ok1")["watched_pct"] is None
+
+
+@pytest.mark.parametrize("bad", [0, 101, "x"])
+def test_progress_must_be_1_to_100(client, bad):
+    tc, open_db = client
+    assert tc.post("/api/history/ok1/progress", json={"watched_pct": bad}).status_code == 400
+    assert db.video(open_db(), "ok1") is None
+
+
+def test_clearing_progress_never_adds_a_video(client):
+    tc, open_db = client
+    assert tc.post("/api/history/ok1/progress", json={"watched_pct": None}).json()["added"] is False
+    assert db.video(open_db(), "ok1") is None
+
+
+def test_watch_time_uses_length_times_percent_and_assumes_the_rest(client, assume_full):
+    tc, _ = client
+    w = tc.get("/api/history").json()["watch"]
+    # ok1: 600 s, watched twice, unknown % -> 100 %; sub1 has no length -> not counted
+    assert w == {"s": 1200, "entries": 3, "known": 0, "no_length": 1, "assumed_pct": 100, "max_s": 14400}
+    tc.post("/api/history/ok1/progress", json={"watched_pct": 25})
+    d = tc.get("/api/history").json()
+    assert d["watch"]["s"] == 300 and d["watch"]["known"] == 2
+    assert sum(t["h"] for t in d["timeline"]) == round(300 / 3600, 2)
+    ok1 = next(r for day in d["days"] for r in day["rows"] if r["video_id"] == "ok1")
+    assert ok1["watched_pct"] == 25
+
+
+def test_one_watch_counts_at_most_max_watch_hours(client, assume_full):
+    tc, open_db = client
+    c = open_db()
+    c.execute("UPDATE history_meta SET duration_s=78743428 WHERE video_id='ok1'")  # a 24/7 stream: years long
+    c.commit()
+    assert tc.get("/api/history").json()["watch"]["s"] == 2 * 4 * 3600
+
+
+def test_watched_pct_on_the_video_endpoint(tmp_path, monkeypatch):
+    from yttriage.api import videos
+    path = tmp_path / "v.db"
+    c = db.connect(path)
+    db.upsert_video(c, "v1", source="sub", title="T", duration_s=1000)
+    c.commit()
+    c.close()
+    monkeypatch.setattr(runner, "conn", lambda: db.connect(path))
+    app = FastAPI()
+    app.include_router(videos.router, prefix="/api")
+    tc = TestClient(app)
+    get = lambda: db.video(db.connect(path), "v1")  # noqa: E731
+    assert tc.post("/api/video/v1", json={"watched_pct": 50}).status_code == 200  # a percent marks it watched
+    v = get()
+    assert v["watched_pct"] == 50 and v["watched_at"]
+    stamp = v["watched_at"]
+    tc.post("/api/video/v1", json={"watched_pct": 75})  # changing it keeps when you watched it
+    assert get()["watched_pct"] == 75 and get()["watched_at"] == stamp
+    assert tc.post("/api/video/v1", json={"watched_pct": 0}).status_code == 400
+    tc.post("/api/video/v1", json={"watched": True})  # plain Watched: amount unknown
+    assert get()["watched_pct"] is None and get()["watched_at"]
+    tc.post("/api/video/v1", json={"watched_pct": 20})
+    tc.post("/api/video/v1", json={"watched": False})  # not watched clears both
+    assert get()["watched_pct"] is None and get()["watched_at"] is None
+
+
+def test_settings_overview_counts_watch_time(tmp_path):
+    from datetime import datetime, timezone
+    from yttriage.api import settings
+    from yttriage.config import load_config
+    c = db.connect(tmp_path / "s.db")
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    c.execute("INSERT INTO watch_history(video_id, watched_at, title, origin, imported_at) VALUES('h1', ?, 'H', 'takeout', ?)",
+              (now, now))
+    c.execute("INSERT INTO history_meta(video_id, available, duration_s, fetched_at) VALUES('h1', 1, 3600, 'x')")
+    db.upsert_video(c, "a1", source="sub", title="A", duration_s=1800)  # marked watched here, not in the history
+    c.execute("UPDATE videos SET watched_at=?, watched_pct=50 WHERE id='a1'", (now,))
+    c.commit()
+    cfg = load_config()
+    cfg["general"]["assume_watched_pct"] = 100
+    cfg["general"]["max_watch_hours"] = 4
+    o = settings._overview(c, cfg)
+    assert o["history_7d"] == 2
+    assert o["watch"]["h7"] == pytest.approx(1.25) and o["watch"]["known_30d"] == 1  # 1 h + 50 % of 30 min
+    assert o["daily"][-1]["hours"] == pytest.approx(1.25)

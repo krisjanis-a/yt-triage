@@ -35,12 +35,16 @@
   .tl .years a { flex-basis:0; text-align:center; font-size:11.5px; color:var(--muted); text-decoration:none; overflow:hidden;
                  border-top:1px solid color-mix(in srgb, var(--fg) 15%, transparent); padding-top:2px; white-space:nowrap; }
   .tl .years a:hover, .tl .years a.sel { color:var(--fg); }
-  .tl-note { margin:0 0 6px; }
+  .tl-note { margin:0 0 6px; display:flex; align-items:center; gap:8px; }
+  .tl-note .seg button { padding:2px 10px; font-size:12px; }
+  .watch-time { margin:4px 0 10px; }
   .chips2 { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:0 0 6px; }
   .chips2 .badge a { color:var(--muted); text-decoration:none; margin-left:4px; }
   h2.day { font-size:18px; font-weight:600; margin:22px 0 10px; }
+  h2.day .day-time { font-weight:400; margin-left:10px; }
   .row { display:flex; gap:14px; padding:6px; margin:0 -6px 4px; border-radius:var(--r); }
   .row:hover { background:color-mix(in srgb, var(--raised) 55%, transparent); }
+  .thumb .bar-s { position:absolute; left:0; bottom:0; height:3px; background:var(--brand); }
   .thumb { position:relative; width:168px; aspect-ratio:16/9; flex:none; border-radius:8px; overflow:hidden; background:var(--raised); }
   .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
   .thumb .len { position:absolute; right:4px; bottom:4px; background:rgba(0,0,0,.8); color:#fff; font-size:11.5px; font-weight:500;

@@ -6,6 +6,8 @@ port = 8792
 db_path = "data/yttriage.db"
 poll_interval_minutes = 120   # how often subscriptions are checked for new videos
 max_age_days = 14             # ignore subscription videos older than this (first poll of a channel)
+assume_watched_pct = 100      # watch time: how much of a watched video counts when you didn't say (old history too)
+max_watch_hours = 4           # watch time: one watch counts at most this long (24/7 live streams report years)
 
 [youtube]
 # YOUTUBE_API_KEY in .env (optional but recommended): exact duration, stats and top comments.

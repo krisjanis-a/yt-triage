@@ -387,6 +387,29 @@ def history_stats(conn) -> dict:
 HISTORY_AVAILABLE_SQL = "(h.title<>'' AND h.title NOT LIKE 'https://%' AND coalesce(hm.available, 1)=1)"
 
 
+def assumed_pct(cfg: dict) -> int:
+    """How much of a watched video counts toward watch time when you didn't say (config, 1-100)."""
+    try:
+        return min(100, max(1, int(cfg["general"].get("assume_watched_pct", 100))))
+    except (TypeError, ValueError):
+        return 100
+
+
+def max_watch_s(cfg: dict) -> int:
+    """One watch counts at most this long: 24/7 live streams report their whole running time (years) as length."""
+    try:
+        return max(1, int(float(cfg["general"].get("max_watch_hours", 4)) * 3600))
+    except (TypeError, ValueError):
+        return 4 * 3600
+
+
+def watch_secs_sql(cfg: dict) -> str:
+    """Estimated seconds watched for one row of `videos v` LEFT JOIN `history_meta hm` (either may be NULL):
+    length (capped at max_watch_hours) x your watched % (or the assumed one). 0 when the length is unknown."""
+    return (f"(min(coalesce(v.duration_s, hm.duration_s, 0), {max_watch_s(cfg)}) "
+            f"* coalesce(v.watched_pct, {assumed_pct(cfg)}) / 100.0)")
+
+
 def track_history_video(conn, vid: str) -> bool:
     """Add a watch-history video to yt-triage (untriaged, marked watched, source History). No commit.
     Returns True if it was added, False if already tracked. LookupError: not in the history; ValueError: unavailable."""
