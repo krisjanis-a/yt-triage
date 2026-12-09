@@ -63,10 +63,12 @@ Use the layout buttons at the right of the filter row: list, 3 per row or 5 per 
 **☆ Rate** is your own 0–10 rating of that video. It is kept for later evaluation and does not re-triage
 anything. It is different from a **channel** rating, which does change triage.
 
-## What is the comment button on a card?
-<!-- id: video-comment; pages: / /video/ /history -->
-Your private note on the video, saved when you click away. Like ratings, notes are kept for later AI evaluation and
-never posted to YouTube.
+## What is the Comment button on a card?
+<!-- id: video-comment; pages: / /video/ /history /curate /channel/ -->
+**Comment** on a card in the Feed, a channel, History or the curator opens a small window with your private note
+on that video. Press **Save** (or **Ctrl + Enter**); clear the text and save to remove it. On a video page the
+**My comment** box saves when you click away. Notes are kept for later AI evaluation and never posted to YouTube.
+Commenting on a History video that isn't in yt-triage yet adds it, like rating does.
 
 ## Why are some videos Not triaged?
 <!-- id: untriaged; pages: / /playlists -->
