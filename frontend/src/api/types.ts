@@ -449,6 +449,19 @@ export interface ChatSession {
   running: boolean;
 }
 
+export interface ChatPrompt {
+  title: string;
+  prompt: string;
+  icon: 'watch' | 'summary' | 'plan' | 'search' | 'cleanup' | 'history';
+}
+
+export interface ChatPrompts {
+  prompts: ChatPrompt[];
+  generated_at: string | null;
+  source: 'ai' | 'library';  // library: built from the library without a model call
+  refresh?: boolean;          // the page should ask for new AI-made ones
+}
+
 export interface ChatMessage {
   id: number;
   role: 'user' | 'assistant';

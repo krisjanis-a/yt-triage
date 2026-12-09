@@ -104,3 +104,50 @@ def test_openai_stream_assembles_text_and_tool_calls(monkeypatch):
     monkeypatch.setattr(llm.httpx, "stream", lambda *a, **k: FakeStream([], status=400))
     with pytest.raises(llm.LLMError, match="400"):
         p.complete_stream("m", [], got.append)
+
+
+# ── conversation starters ──
+
+def test_prompts_without_ai_come_from_the_library(client, monkeypatch):
+    from yttriage import llm
+    monkeypatch.setattr(llm, "ai_enabled", lambda cfg: False)
+    d = client.get("/api/chats/prompts").json()
+    assert d["source"] == "library" and d["refresh"] is False
+    assert d["prompts"] and all(p["title"] and p["prompt"] for p in d["prompts"])
+
+
+def test_prompts_are_generated_stored_and_throttled(client, monkeypatch, tmp_path):
+    from yttriage import chat_prompts, llm
+
+    class Fake:
+        def json(self, system, user, schema, model, effort="low", max_tokens=0):
+            assert "Facts about the library" in user
+            return {"prompts": [{"title": "Plan drawing", "prompt": "Make a plan from Drawing.", "icon": "plan"},
+                                {"title": "", "prompt": "dropped", "icon": "plan"},
+                                {"title": "Odd icon", "prompt": "Fine.", "icon": "rocket"}]}
+
+    monkeypatch.setattr(llm, "ai_enabled", lambda cfg: True)
+    monkeypatch.setattr(llm, "guard", lambda cfg: None)
+    monkeypatch.setattr(llm, "get", lambda cfg: Fake())
+    monkeypatch.setattr("yttriage.api.chat.load_config", lambda: {"llm": {"provider": "anthropic", "chat_model": "x"}})
+    first = client.get("/api/chats/prompts").json()
+    assert first["refresh"] is True
+    assert client.get("/api/chats/prompts").json()["refresh"] is False  # one automatic attempt an hour
+    d = client.post("/api/chats/prompts").json()
+    assert [p["title"] for p in d["prompts"]] == ["Plan drawing", "Odd icon"]
+    assert d["prompts"][1]["icon"] == "search"
+    stored = client.get("/api/chats/prompts").json()
+    assert stored["source"] == "ai" and stored["prompts"] == d["prompts"]
+    assert not chat_prompts.stale(stored)
+
+
+def test_prompt_refresh_reports_ai_off(client, monkeypatch):
+    from yttriage import llm
+
+    def off(cfg):
+        raise llm.LLMDisabled("AI is switched off (kill switch)")
+
+    monkeypatch.setattr(llm, "guard", off)
+    monkeypatch.setattr("yttriage.api.chat.load_config", lambda: {"llm": {}})
+    r = client.post("/api/chats/prompts")
+    assert r.status_code == 409 and "switched off" in r.json()["detail"]

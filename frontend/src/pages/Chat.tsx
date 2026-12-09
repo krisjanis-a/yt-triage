@@ -1,20 +1,67 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
 
 import { get, post } from '../api/client';
 import { keys, queryClient } from '../api/queries';
-import type { ChatDetail, ChatSession, ChatToolCall } from '../api/types';
-import { ErrorBox, useTitle } from '../components/ui';
+import type { ChatDetail, ChatPrompt, ChatPrompts, ChatSession, ChatToolCall } from '../api/types';
+import { Icon, type IconName } from '../components/Icon';
+import { ErrorBox, Spinner, useTitle } from '../components/ui';
 import { confirm } from '../lib/dialog';
+import { agoUnix } from '../lib/format';
+import { useLiveState } from '../lib/jobs';
 import { toast } from '../lib/toast';
 import '../styles/chat.css';
 
-/** "search_library: synth sound design" — the tool name plus its first text argument. */
+// What the assistant is doing, in words (tools.CHAT_TOOLS)
+const TOOL_VERB: Record<string, string> = {
+  search_videos: 'Searching videos',
+  semantic_search: 'Searching by meaning',
+  search_transcripts: 'Searching transcripts',
+  get_video: 'Reading video details',
+  get_transcript: 'Reading a transcript',
+  list_playlists: 'Listing playlists',
+  get_profile: 'Reading your profile',
+  get_channel_ratings: 'Checking channel ratings',
+  propose_changes: 'Proposing Watch Later changes',
+  list_pending_changes: 'Checking pending changes',
+  save_output: 'Saving to Outputs',
+  search_help: 'Looking up help',
+};
+
+const PROMPT_ICON: Record<ChatPrompt['icon'], IconName> = {
+  watch: 'sub', summary: 'list', plan: 'playlists', search: 'search', cleanup: 'wl', history: 'history',
+};
+
+/** "Searching transcripts: synth sound design" — what the tool does plus its first text argument. */
 function toolLabel(t: ChatToolCall): string {
   const arg = Object.values(t.input ?? {}).find((v) => typeof v === 'string' && v) as string | undefined;
-  return arg ? `${t.name}: ${arg.length > 60 ? arg.slice(0, 57) + '…' : arg}` : t.name;
+  const verb = TOOL_VERB[t.name] ?? t.name;
+  return arg ? `${verb}: ${arg.length > 60 ? arg.slice(0, 57) + '…' : arg}` : verb;
+}
+
+/** Sessions grouped by last activity: Today, Yesterday, Previous 7 days, Older. */
+function groupSessions(list: ChatSession[]): [string, ChatSession[]][] {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const day = 86400000;
+  const label = (iso: string) => {
+    const t = new Date(iso).getTime();
+    if (Number.isNaN(t)) return 'Older';
+    if (t >= start.getTime()) return 'Today';
+    if (t >= start.getTime() - day) return 'Yesterday';
+    if (t >= start.getTime() - 7 * day) return 'Previous 7 days';
+    return 'Older';
+  };
+  const groups: [string, ChatSession[]][] = [];
+  for (const s of list) {
+    const l = label(s.updated_at);
+    const g = groups.find(([k]) => k === l);
+    if (g) g[1].push(s);
+    else groups.push([l, [s]]);
+  }
+  return groups;
 }
 
 // Conversations are stored on the server and replies run there in the background: the page only shows state, so a
@@ -23,6 +70,7 @@ export function ChatPage() {
   const params = useParams();
   const id = params.id ? Number(params.id) : null;
   const navigate = useNavigate();
+  const aiOn = useLiveState().data?.ai_on ?? true;
 
   const chats = useQuery({
     queryKey: keys.chats,
@@ -57,9 +105,8 @@ export function ChatPage() {
     end.current?.scrollIntoView({ block: 'nearest' });
   }, [data?.messages.length, running?.tools.length, running?.html.length, id]);
 
-  const send = async (e?: FormEvent) => {
-    e?.preventDefault();
-    const q = text.trim();
+  const send = async (q: string) => {
+    q = q.trim();
     if (!q || busy) return;
     setSending(true);
     try {
@@ -92,74 +139,191 @@ export function ChatPage() {
     }
   };
 
+  const composer = (
+    <Composer value={text} onChange={setText} onSend={() => void send(text)} busy={busy} disabled={!aiOn}
+      autoFocus placeholder={id === null ? 'Ask anything about your library…' : 'Ask a follow-up…'} />
+  );
+
   return (
     <div className="p-chat">
-      <aside className="card sessions">
-        <Link className={`new${id === null ? ' on' : ''}`} to="/chat">+ New chat</Link>
-        {chats.data?.map((s) => (
-          <Link key={s.id} to={`/chat/${s.id}`} className={s.id === id ? 'on' : ''} title={s.title}>
-            {s.running && <span className="spin" />}
-            <span className="t">{s.title}</span>
-          </Link>
-        ))}
-        {chats.data?.length === 0 && <p className="muted small">No chats yet.</p>}
+      <aside className="sessions" aria-label="Conversations">
+        <Link className="new btn" to="/chat"><Icon name="plus" /> New chat</Link>
+        <div className="list">
+          {groupSessions(chats.data ?? []).map(([label, list]) => (
+            <section key={label}>
+              <h4>{label}</h4>
+              {list.map((s) => (
+                <Link key={s.id} to={`/chat/${s.id}`} className={s.id === id ? 'on' : ''} title={s.title}>
+                  <span className="t">{s.title}</span>
+                  {s.running && <Spinner />}
+                </Link>
+              ))}
+            </section>
+          ))}
+          {chats.data?.length === 0 && <p className="muted small empty">Your conversations will show up here.</p>}
+        </div>
       </aside>
-      <div className="card conv">
+
+      <section className="conv">
         {id !== null && chat.error ? (
-          <ErrorBox error={chat.error} />
+          <div className="pad"><ErrorBox error={chat.error} /></div>
+        ) : id === null ? (
+          <div className="welcome">
+            <div className="hero">
+              <h1>What do you want to know?</h1>
+              <p className="muted">
+                Ask about your videos, Watch Later, playlists and history. The assistant searches titles, transcripts and
+                summaries, can save plans to <Link to="/outputs">Outputs</Link> and propose Watch Later changes for you to
+                approve. It never touches your YouTube account on its own.
+              </p>
+            </div>
+            {composer}
+            {!aiOn && <AiOff />}
+            <Suggestions aiOn={aiOn} disabled={busy} onPick={(p) => void send(p.prompt)} />
+          </div>
         ) : (
           <>
-            {id === null ? (
-              <p className="muted small">
-                Ask about your library: "what's worth watching from this week?", "summarize everything about synth sound
-                design in Watch Later", "make a 4-week plan from my drawing playlist". The assistant can only search and
-                read the local library and save outputs; it cannot touch your YouTube account.
-              </p>
-            ) : (
-              <div className="head">
-                <b>{data?.title}</b>
-                <button type="button" onClick={() => void remove()} disabled={!data || !!running}>Delete</button>
-              </div>
-            )}
-            <div id="log">
-              {data?.messages.map((m) => (
-                <div key={m.id} className={`msg ${m.role}`}>
-                  {m.role === 'user' ? (
-                    <span className="bubble">{m.content}</span>
-                  ) : (
-                    <>
+            <header className="head">
+              <b className="title" title={data?.title}>{data?.title ?? '…'}</b>
+              <button type="button" className="ghost icon small" onClick={() => void remove()} disabled={!data || !!running}
+                title="Delete this chat" aria-label="Delete this chat"><Icon name="trash" /></button>
+            </header>
+            <div className="log">
+              <div className="inner">
+                {data?.messages.map((m) => m.role === 'user' ? (
+                  <div key={m.id} className="msg user"><span className="bubble">{m.content}</span></div>
+                ) : (
+                  <div key={m.id} className="msg assistant">
+                    <span className="av"><Icon name="sparkle" /></span>
+                    <div className="body">
                       {!!m.tools.length && (
                         <details className="tools">
-                          <summary>used {m.tools.length} tool{m.tools.length === 1 ? '' : 's'}: {[...new Set(m.tools.map((t) => t.name))].join(', ')}</summary>
+                          <summary>Used {m.tools.length} {m.tools.length === 1 ? 'step' : 'steps'}</summary>
                           <ul>{m.tools.map((t, i) => <li key={i}>{toolLabel(t)}</li>)}</ul>
                         </details>
                       )}
                       <div className="md" dangerouslySetInnerHTML={{ __html: m.html }} />
-                    </>
-                  )}
-                </div>
-              ))}
-              {running && (
-                <div className="msg assistant live">
-                  <div className="muted"><span className="spin" /> Thinking… {running.elapsed}s</div>
-                  {!!running.tools.length && <ul className="tools">{running.tools.map((t, i) => <li key={i}>{toolLabel(t)}</li>)}</ul>}
-                  {running.html && <div className="md" dangerouslySetInnerHTML={{ __html: running.html }} />}
-                </div>
-              )}
-              <div ref={end} />
+                      <div className="msg-acts">
+                        <button type="button" className="ghost small" title="Copy as Markdown"
+                          onClick={() => void navigator.clipboard.writeText(m.content)
+                            .then(() => toast('Copied', { type: 'success', ms: 1500 }))}>
+                          <Icon name="copy" /> Copy
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                {(running || (sending && id !== null)) && (
+                  <div className="msg assistant live">
+                    <span className="av"><Icon name="sparkle" /></span>
+                    <div className="body">
+                      <div className="status">
+                        <span className="dots"><i /><i /><i /></span>
+                        {running?.tools.length ? toolLabel(running.tools[running.tools.length - 1]) : 'Thinking'}
+                        {!!running && <span className="muted"> · {running.elapsed}s</span>}
+                      </div>
+                      {running?.html && <div className="md" dangerouslySetInnerHTML={{ __html: running.html }} />}
+                    </div>
+                  </div>
+                )}
+                <div ref={end} />
+              </div>
             </div>
-            <form className="ask" onSubmit={(e) => void send(e)} data-tour="chat.ask">
-              <textarea rows={2} placeholder="Ask…" value={text} autoFocus onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    void send();
-                  }
-                }} />
-              <button className="primary" disabled={busy}>{busy ? 'Thinking…' : 'Send'}</button>
-            </form>
+            <div className="foot">
+              {!aiOn && <AiOff />}
+              {composer}
+            </div>
           </>
         )}
+      </section>
+    </div>
+  );
+}
+
+function AiOff() {
+  return <p className="muted small ai-off"><b>AI is switched off.</b> Turn it on in the top bar to chat.</p>;
+}
+
+/** Rounded input that grows with the text; Enter sends, Shift+Enter adds a line. */
+function Composer({ value, onChange, onSend, busy, disabled, placeholder, autoFocus }: {
+  value: string;
+  onChange: (v: string) => void;
+  onSend: () => void;
+  busy: boolean;
+  disabled: boolean;
+  placeholder: string;
+  autoFocus?: boolean;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+  }, [value]);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    onSend();
+  };
+  const key = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      onSend();
+    }
+  };
+  return (
+    <form className="composer" onSubmit={submit} data-tour="chat.ask">
+      <textarea ref={ref} rows={1} placeholder={placeholder} value={value} autoFocus={autoFocus} disabled={disabled}
+        onChange={(e) => onChange(e.target.value)} onKeyDown={key} aria-label="Message" />
+      <button className="send" disabled={busy || disabled || !value.trim()} title="Send (Enter)" aria-label="Send">
+        {busy ? <Spinner /> : <Icon name="send" />}
+      </button>
+      <span className="hint">Enter to send · Shift + Enter for a new line</span>
+    </form>
+  );
+}
+
+/** Starter cards tailored to the library. AI-made ones refresh once a day (one small call to the help model);
+ *  before that, or with AI off, they are built from the library for free. */
+function Suggestions({ aiOn, disabled, onPick }: { aiOn: boolean; disabled: boolean; onPick: (p: ChatPrompt) => void }) {
+  const q = useQuery({ queryKey: ['chat-prompts'], queryFn: () => get<ChatPrompts>('/api/chats/prompts'), staleTime: 60000 });
+  const refresh = useMutation({
+    mutationFn: () => post<ChatPrompts>('/api/chats/prompts'),
+    onSuccess: (d) => queryClient.setQueryData(['chat-prompts'], d),
+  });
+  const auto = useRef(false);
+  useEffect(() => {  // stale AI prompts: fetch new ones quietly, keep showing the old ones meanwhile
+    if (q.data?.refresh && aiOn && !auto.current) {
+      auto.current = true;
+      refresh.mutate();
+    }
+  }, [q.data?.refresh, aiOn, refresh]);
+
+  const d = q.data;
+  if (!d?.prompts.length) return null;
+  return (
+    <div className="suggest">
+      <div className="suggest-h">
+        <span>
+          <Icon name="sparkle" /> {d.source === 'ai' ? 'Suggested for you' : 'Try asking'}
+          {d.source === 'ai' && d.generated_at && (
+            <span className="muted"> · {agoUnix(new Date(d.generated_at).getTime() / 1000)}</span>
+          )}
+        </span>
+        <button type="button" className="ghost small" disabled={!aiOn || refresh.isPending} onClick={() => refresh.mutate()}
+          title="Ask the AI for new suggestions based on your library (one small AI call)">
+          {refresh.isPending ? <Spinner /> : <Icon name="refresh" />} {refresh.isPending ? 'Thinking…' : 'New ideas'}
+        </button>
+      </div>
+      {refresh.isError && <p className="muted small">Couldn't get new ideas: {(refresh.error as Error).message}</p>}
+      <div className="cards">
+        {d.prompts.map((p, i) => (
+          <button key={`${p.title}:${i}`} type="button" className="card-btn" disabled={disabled || !aiOn} onClick={() => onPick(p)}
+            title={p.prompt}>
+            <span className="ico"><Icon name={PROMPT_ICON[p.icon] ?? 'search'} /></span>
+            <span className="txt"><b>{p.title}</b><span>{p.prompt}</span></span>
+          </button>
+        ))}
       </div>
     </div>
   );

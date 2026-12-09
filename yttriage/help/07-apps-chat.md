@@ -24,7 +24,15 @@ sound design in Watch Later*, *make a 4-week plan from my drawing playlist*. It 
 reads videos, transcripts and summaries, saves documents to Outputs and can propose Watch Later changes for you to
 approve. It cannot change YouTube or browse the web.
 
-Conversations are kept; answers run on the server, so you can leave the page while it works.
+Conversations are kept, grouped by day on the right; answers run on the server, so you can leave the page while it
+works. **Copy** under an answer copies it as Markdown; the bin icon deletes the chat.
+
+## Where do the suggested questions on the Chat page come from?
+<!-- id: chat-suggestions; pages: /chat -->
+A new chat shows a few questions tailored to your library: your playlists, frequent topics, Watch Later and history.
+Click one to send it. At first they are built from your library without AI. With AI on, the help model (cheap) writes
+sharper ones about once a day when you open the Chat page; **New ideas** asks for fresh ones now. Each costs one
+small AI call and shows in **Settings → AI usage**.
 
 ## Chat or help assistant: which one do I use?
 <!-- id: chat-vs-help; pages: /chat /chat/ /help -->

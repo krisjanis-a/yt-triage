@@ -4,7 +4,8 @@ import time
 
 from fastapi import APIRouter, Body, HTTPException
 
-from .. import chat as chat_mod
+from .. import chat as chat_mod, chat_prompts, llm, runner
+from ..config import load_config
 from .deps import conn, json_list, render_md, rows
 
 router = APIRouter(tags=["chat"])
@@ -30,6 +31,27 @@ def list_chats(kind: str = "library"):
     for s in out:
         s["running"] = s["id"] in chat_mod.ACTIVE
     return out
+
+
+@router.get("/chats/prompts")
+def get_prompts():
+    """Conversation starters for an empty chat: the stored AI-made ones, or free ones built from the library.
+    refresh: true when the page should ask for new ones (POST) because they are a day old; at most once an hour."""
+    with conn() as c:
+        d = chat_prompts.load(c)
+        d["refresh"] = chat_prompts.stale(d) and llm.ai_enabled(load_config()) and chat_prompts.may_retry(c)
+    return d
+
+
+@router.post("/chats/prompts")
+def new_prompts():
+    """New AI-made starters now (the Chat page's refresh button)."""
+    cfg = load_config()
+    try:
+        with conn() as c:
+            return chat_prompts.generate(c, cfg)
+    except llm.LLMError as e:
+        raise HTTPException(409 if isinstance(e, llm.LLMDisabled) else 502, runner._message(e)) from e
 
 
 @router.post("/chats")
