@@ -4,10 +4,11 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { post, upload } from '../api/client';
 import { useHistory } from '../api/queries';
 import type { HistoryData, HistoryRow } from '../api/types';
+import { LayoutToggle } from '../components/LayoutToggle';
 import { Async, useTitle } from '../components/ui';
 import { dur, localdate, num, ytThumb } from '../lib/format';
 import { kick } from '../lib/jobs';
-import { useThumbs } from '../lib/prefs';
+import { LAYOUTS, usePref, useThumbs } from '../lib/prefs';
 import { toast } from '../lib/toast';
 import '../styles/history.css';
 
@@ -53,6 +54,7 @@ function HistoryView({ d, stale }: { d: HistoryData; stale: boolean }) {
   const d0 = f.start ? new Date(`${f.start}T00:00`) : null;
   const d1 = f.end ? new Date(`${f.end}T00:00`) : null;
   const dmy = (x: Date | null) => (x ? x.toLocaleDateString('en-GB').replace(/\//g, '.') : '…');
+  const [layout, setLayout] = usePref('history.layout', 'list', LAYOUTS);
 
   return (
     <>
@@ -70,6 +72,8 @@ function HistoryView({ d, stale }: { d: HistoryData; stale: boolean }) {
             {Object.entries(LN).map(([k, l]) => (
               <Link key={k} to={url({ length: toggleLength(k) })} className={f.length.includes(k) ? 'on' : ''}>{l}</Link>
             ))}
+            <span className="spacer" />
+            <LayoutToggle value={layout} onChange={setLayout} />
           </div>
           {d.note && <p className="err small">{d.note}</p>}
           {filtered && (
@@ -94,7 +98,9 @@ function HistoryView({ d, stale }: { d: HistoryData; stale: boolean }) {
           {d.days.map((g, i) => (
             <div key={`${g.day}-${i}`}>
               {g.day && <h2 className="day">{g.day}</h2>}
-              {g.rows.map((r) => <HistoryItem key={r.video_id} r={r} url={url} />)}
+              <div className={`hlist ${layout}`}>
+                {g.rows.map((r) => <HistoryItem key={r.video_id} r={r} url={url} />)}
+              </div>
             </div>
           ))}
           {d.days.length === 0 && (

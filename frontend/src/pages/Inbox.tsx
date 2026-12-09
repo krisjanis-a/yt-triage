@@ -3,11 +3,12 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 
 import { post } from '../api/client';
 import { queryClient, useSources, useVideos, type VideoFilters } from '../api/queries';
+import { LayoutToggle } from '../components/LayoutToggle';
 import { KeyboardHelp, VideoList } from '../components/VideoList';
 import { Async, useTitle } from '../components/ui';
 import { num } from '../lib/format';
 import { kick, useLiveState, useManualRefreshPrompt } from '../lib/jobs';
-import { useThumbs } from '../lib/prefs';
+import { LAYOUTS, usePref, useThumbs } from '../lib/prefs';
 import { toast } from '../lib/toast';
 import '../styles/inbox.css';
 
@@ -56,6 +57,7 @@ export function InboxPage() {
   const q = useVideos(f);
   const { data: sources = [] } = useSources();
   const [thumbs, setThumbs] = useThumbs();
+  const [layout, setLayout] = usePref('feed.layout', 'list', LAYOUTS);
   const counts = useLiveState().data?.counts.verdicts ?? {};
   useTitle('Feed');
 
@@ -107,6 +109,7 @@ export function InboxPage() {
         <label className="tog small muted">
           <input type="checkbox" checked={thumbs} onChange={(e) => setThumbs(e.target.checked)} /> Thumbnails
         </label>
+        <LayoutToggle value={layout} onChange={setLayout} />
       </div>
       <Async q={q}>
         {(data) => (
@@ -120,7 +123,7 @@ export function InboxPage() {
               )}
             </p>
             <VideoList key={JSON.stringify(f)} rows={data.rows} filters={f} plTitle={plTitle} thumbs={thumbs}
-              stale={q.isPlaceholderData} />
+              stale={q.isPlaceholderData} layout={layout} />
             {data.rows.length === 0 && (
               <div className="empty">
                 Nothing here. {!Object.keys(counts).length && 'Add channels or import Watch Later to get started.'}

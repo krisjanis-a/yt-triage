@@ -74,4 +74,17 @@
 .p-history {
   .seg { overflow:visible; }
   .acts a.btn { font-size:12px; padding:3px 10px; }
+
+  /* grid layouts: thumbnail on top, text below */
+  .lens .spacer { flex:1; }
+  .hlist.grid3, .hlist.grid5 { display:grid; gap:14px 12px; }
+  .hlist.grid3 { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+  .hlist.grid5 { grid-template-columns:repeat(5, minmax(0, 1fr)); gap:12px 10px; }
+  .hlist.grid3 .row, .hlist.grid5 .row { flex-direction:column; gap:6px; margin:0; }
+  .hlist.grid3 .thumb, .hlist.grid5 .thumb { width:100%; }
+  .hlist.grid5 .row h3 { font-size:13.5px; }
+  .hlist.grid5 .meta { font-size:11.5px; }
+  @media (max-width: 1250px) { .hlist.grid5 { grid-template-columns:repeat(4, minmax(0, 1fr)); } }
+  @media (max-width: 900px) { .hlist.grid3, .hlist.grid5 { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .hlist.grid3, .hlist.grid5 { grid-template-columns:1fr; } }
 }
