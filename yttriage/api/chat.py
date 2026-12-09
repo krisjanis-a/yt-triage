@@ -1,4 +1,5 @@
-"""The library chat: stored conversations; replies run in the background (chat.start) and the page polls."""
+"""Chat conversations, library (Chat page) or help (the help panel): stored; replies run in the background
+(chat.start) and the page polls."""
 import time
 
 from fastapi import APIRouter, Body, HTTPException
@@ -16,10 +17,16 @@ def _text(body: dict) -> str:
     return text
 
 
+def _page(body: dict) -> str:
+    page = str(body.get("page") or "")[:200]
+    return page if page.startswith("/") else ""
+
+
 @router.get("/chats")
-def list_chats():
+def list_chats(kind: str = "library"):
     with conn() as c:
-        out = rows(c.execute("SELECT id, title, updated_at FROM chat_sessions ORDER BY updated_at DESC, id DESC"))
+        out = rows(c.execute("SELECT id, title, updated_at FROM chat_sessions WHERE kind=? "
+                             "ORDER BY updated_at DESC, id DESC", (kind,)))
     for s in out:
         s["running"] = s["id"] in chat_mod.ACTIVE
     return out
@@ -28,16 +35,19 @@ def list_chats():
 @router.post("/chats")
 def new_chat(body: dict = Body(...)):
     text = _text(body)
+    kind = body.get("kind") or "library"
+    if kind not in chat_mod.KINDS:
+        raise HTTPException(400, "kind must be library or help")
     with conn() as c:
-        sid = chat_mod.create_session(c, text)
-        chat_mod.start(c, sid, text)
+        sid = chat_mod.create_session(c, text, kind)
+        chat_mod.start(c, sid, text, _page(body))
     return {"id": sid}
 
 
 @router.get("/chats/{sid}")
 def get_chat(sid: int):
     with conn() as c:
-        s = c.execute("SELECT id, title, updated_at FROM chat_sessions WHERE id=?", (sid,)).fetchone()
+        s = c.execute("SELECT id, title, kind, updated_at FROM chat_sessions WHERE id=?", (sid,)).fetchone()
         if s is None:
             raise HTTPException(404, "No such chat")
         msgs = rows(c.execute("SELECT id, role, content, tools FROM chat_messages WHERE session_id=? ORDER BY id",
@@ -59,7 +69,7 @@ def send(sid: int, body: dict = Body(...)):
     with conn() as c:
         if c.execute("SELECT 1 FROM chat_sessions WHERE id=?", (sid,)).fetchone() is None:
             raise HTTPException(404, "No such chat")
-        if not chat_mod.start(c, sid, text):
+        if not chat_mod.start(c, sid, text, _page(body)):
             raise HTTPException(409, "Still answering the previous message")
     return {"ok": True}
 

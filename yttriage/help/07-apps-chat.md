@@ -1,0 +1,40 @@
+# Apps, outputs & chat
+
+Mini-apps that build documents from your library, and the assistant that answers questions about it.
+
+## What are Apps?
+<!-- id: apps; pages: /apps /apps/ -->
+Small tools that read your library and save a Markdown document to **Outputs**:
+- **Learning plan / guide**: orders a themed playlist into stages with practice tasks. Uses stored summaries where
+  they exist, otherwise descriptions.
+- **Subscription digest**: what's new, grouped by verdict (no LLM cost).
+- **Watch Later curator**: see [How do I clean up Watch Later?](/help#curator).
+
+Apps marked **no LLM cost** make no AI calls.
+
+## What are Outputs?
+<!-- id: outputs; pages: /outputs /apps -->
+Every document saved by apps, the chat and MCP. Open one to read it, **Download .md**, **Copy Markdown** or
+**Delete**.
+
+## What can the Chat do?
+<!-- id: chat; pages: /chat /chat/ -->
+Ask about your library in plain words: *what's worth watching from this week?*, *summarize everything about synth
+sound design in Watch Later*, *make a 4-week plan from my drawing playlist*. It searches by meaning and exact words,
+reads videos, transcripts and summaries, saves documents to Outputs and can propose Watch Later changes for you to
+approve. It cannot change YouTube or browse the web.
+
+Conversations are kept; answers run on the server, so you can leave the page while it works.
+
+## Chat or help assistant: which one do I use?
+<!-- id: chat-vs-help; pages: /chat /chat/ /help -->
+- **Chat** answers about your **videos**: what to watch, what was said, plans.
+- The **help assistant** (the **?** button → *Ask*) answers how **yt-triage itself** works, using these help pages.
+
+The Chat can also look things up in help, so either works for simple questions.
+
+## What is MCP?
+<!-- id: mcp; pages: /apps /settings -->
+yt-triage can be used from Claude Code or Claude Desktop (`yttriage mcp`, registered in `.mcp.json`). Claude can then
+search, triage, summarize and save outputs through your Claude subscription instead of API calls. MCP use does not
+show in the AI usage log. The AI switch turns MCP off too.

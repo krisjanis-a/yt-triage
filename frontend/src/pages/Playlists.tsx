@@ -9,6 +9,7 @@ import { confirm } from '../lib/dialog';
 import { localtime, num, ytThumb } from '../lib/format';
 import { kick } from '../lib/jobs';
 import { toast } from '../lib/toast';
+import { HelpTip } from '../guidance/HelpTip';
 import '../styles/playlists.css';
 
 const LIST_SVG = <path d="M4 6h12M4 11h12M4 16h7M15 14.5v5l4-2.5z" />;
@@ -40,8 +41,9 @@ function PlaylistsView({ d }: { d: PlaylistsData }) {
   return (
     <>
       <div className="page-h"><h1>Playlists</h1><span className="sub">{d.rows.length} imported</span></div>
-      <div className="addbar">
+      <div className="addbar" data-tour="playlists.import">
         <button className="red" disabled={!d.has_cookies} onClick={() => void startImport('WL')}>Import Watch Later</button>
+        <HelpTip id={d.has_cookies ? 'import-wl' : 'cookies'} label={d.has_cookies ? 'How does the import work?' : 'Why is this greyed out?'} />
         <input id="url" placeholder="Playlist URL (public, unlisted, or private with cookies)" value={url}
           onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void imp()} />
         <button className="primary" disabled={!url.trim()} onClick={() => void imp()}>Import playlist</button>
@@ -110,7 +112,7 @@ function PlaylistCard({ p }: { p: PlaylistRow }) {
         {!!p.secs && <>{num(Math.round(p.secs / 3600))} h<span className="sep" /></>}
         imported {localtime(p.imported_at)}
       </div>
-      <div className="acts">
+      <div className="acts" data-tour="playlists.acts">
         <button className="ghost" onClick={() => void startImport(p.url?.includes('list=WL') ? 'WL' : p.url)}>Refresh</button>
         {!!p.untriaged && <button onClick={() => void triage()}>Triage</button>}
         {p.id === 'WL'

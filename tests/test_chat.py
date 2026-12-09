@@ -20,7 +20,7 @@ def client(tmp_path, monkeypatch):
 def test_chat_persists_and_reports_progress(client, monkeypatch):
     release, called, seen = threading.Event(), threading.Event(), []
 
-    def fake_run(conn, cfg, history, on_tool=None, on_text=None):
+    def fake_run(conn, cfg, history, on_tool=None, on_text=None, **kw):
         seen.append([m["content"] for m in history])
         on_tool("search_library", {"query": "synths"})
         on_text("**partial")

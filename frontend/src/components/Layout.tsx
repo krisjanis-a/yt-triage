@@ -8,6 +8,8 @@ import type { AppState } from '../api/types';
 import { confirm } from '../lib/dialog';
 import { kick, useJobWatcher, useLiveState } from '../lib/jobs';
 import { toast } from '../lib/toast';
+import { GuidanceProvider, useGuidance } from '../guidance/GuidanceProvider';
+import { HelpPanel } from '../guidance/HelpPanel';
 import { Activity } from './Activity';
 import { DialogHost } from './DialogHost';
 import { Icon, type IconName } from './Icon';
@@ -22,6 +24,7 @@ const NAV: { key: string; to: string; label: string; icon: IconName }[] = [
 const NAV2: typeof NAV = [
   { key: 'apps', to: '/apps', label: 'Apps', icon: 'apps' },
   { key: 'chat', to: '/chat', label: 'Chat', icon: 'chat' },
+  { key: 'help', to: '/help', label: 'Help', icon: 'help' },
   { key: 'settings', to: '/settings', label: 'Settings', icon: 'settings' },
 ];
 // pages under Apps (curator, outputs) highlight the Apps entry
@@ -32,7 +35,7 @@ export function Layout() {
   const { data: st } = useLiveState();
   const fetching = useIsFetching({ predicate: (q) => q.queryKey[0] !== 'state' });
   return (
-    <>
+    <GuidanceProvider>
       {fetching > 0 && <div className="topbar-progress" />}
       <Masthead st={st} />
       <div className="shell">
@@ -47,10 +50,11 @@ export function Layout() {
           </main>
         </div>
       </div>
+      <HelpPanel />
       <Toaster />
       <DialogHost />
       <ScrollRestoration />
-    </>
+    </GuidanceProvider>
   );
 }
 
@@ -58,6 +62,7 @@ function Masthead({ st }: { st: AppState | undefined }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
+  const guidance = useGuidance();
   const onInbox = pathname === '/';
   const [q, setQ] = useState(onInbox ? (params.get('q') ?? '') : '');
   const [lastQ, setLastQ] = useState(params.get('q'));
@@ -104,7 +109,7 @@ function Masthead({ st }: { st: AppState | undefined }) {
           yt-<i>triage</i>
         </span>
       </Link>
-      <form className="search" role="search" onSubmit={search}>
+      <form className="search" role="search" onSubmit={search} data-tour="mast.search">
         <div className="box">
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, channel, topic"
             aria-label="Search" />
@@ -115,15 +120,18 @@ function Masthead({ st }: { st: AppState | undefined }) {
       </form>
       <div className="mast-right">
         <Activity jobs={st?.jobs ?? []} />
-        <button id="runbtn" className="icon" disabled={run.isPending} onClick={() => run.mutate()}
+        <button id="runbtn" data-tour="mast.check" className="icon" disabled={run.isPending} onClick={() => run.mutate()}
           title="Check subscriptions for new videos, then triage them">
           <Icon name="refresh" />
           <span>Check now</span>
         </button>
-        <button id="ai" className={!st || st.ai_on ? 'on' : 'off'} onClick={() => void toggleAI()}
+        <button id="ai" data-tour="mast.ai" className={!st || st.ai_on ? 'on' : 'off'} onClick={() => void toggleAI()}
           title="AI kill switch: one click stops all AI (triage, summaries, apps, chat, MCP) on its next request">
           {!st || st.ai_on ? 'AI on' : 'AI OFF'}
         </button>
+        <button id="helpbtn" data-tour="mast.help" className={`icon ${guidance.panel ? 'cur' : ''}`} aria-expanded={!!guidance.panel}
+          onClick={() => (guidance.panel ? guidance.closePanel() : guidance.openPanel())} title="Help for this page"
+          aria-label="Help for this page">?</button>
       </div>
     </header>
   );
@@ -131,6 +139,7 @@ function Masthead({ st }: { st: AppState | undefined }) {
 
 function Sidebar({ st }: { st: AppState | undefined }) {
   const { pathname } = useLocation();
+  const { hasUpdates } = useGuidance();
   const counts = st?.counts;
   const active = (key: string) => {
     if (key === 'inbox') return pathname === '/';
@@ -143,10 +152,11 @@ function Sidebar({ st }: { st: AppState | undefined }) {
       <Icon name={n.icon} />
       <span>{n.label}</span>
       {n.key === 'inbox' && !!counts?.verdicts.watch && <span className="n">{counts.verdicts.watch}</span>}
+      {n.key === 'help' && hasUpdates && <span className="upd-dot" title="Tour updated since you took it" />}
     </NavLink>
   );
   return (
-    <nav className="guide" aria-label="Main">
+    <nav className="guide" aria-label="Main" data-tour="nav.main">
       {NAV.map(item)}
       <hr className="full" />
       {NAV2.map(item)}

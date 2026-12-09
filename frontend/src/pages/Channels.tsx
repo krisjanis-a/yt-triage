@@ -12,6 +12,7 @@ import { localtime } from '../lib/format';
 import { kick } from '../lib/jobs';
 import { LAYOUTS, usePref } from '../lib/prefs';
 import { toast } from '../lib/toast';
+import { HelpTip } from '../guidance/HelpTip';
 import '../styles/channels.css';
 
 const invalidate = () => void queryClient.invalidateQueries({ queryKey: keys.channels });
@@ -83,10 +84,11 @@ function ChannelsView({ d }: { d: ChannelsData }) {
       <div className="page-h"><h1>Channels</h1><span className="sub">{d.rows.length} followed</span></div>
       <Account d={d} />
       {!d.google.connected && <TakeoutImport />}
-      <p className="muted small legend">
+      <p className="muted small legend" data-tour="channels.legend">
         Channel rating: <b>10</b> = every new video goes to Watch without an LLM call ·{' '}
         <b>1–9</b> = triaged by the AI, which weighs your rating · <b>Unrated</b> = triaged by the AI alone ·{' '}
         <b>0</b> = still collected, auto-skipped. You can also rate channels you don't follow from a video's page.
+        <HelpTip id="channel-ratings" label="What do channel ratings do?" />
       </p>
       {d.rows.length > 0 && (
         <div className="ctools">
@@ -146,7 +148,7 @@ function Account({ d }: { d: ChannelsData }) {
     }
   };
   return (
-    <div className="acct">
+    <div className="acct" data-tour="channels.account">
       {g.connected ? (
         <>
           <span className={`dot ${g.error ? 'bad' : 'on'}`} />

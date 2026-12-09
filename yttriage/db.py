@@ -201,9 +201,10 @@ CREATE TABLE IF NOT EXISTS not_duplicates (  -- same-title pairs you marked as d
     created_at TEXT NOT NULL,
     PRIMARY KEY (a, b)
 );
-CREATE TABLE IF NOT EXISTS chat_sessions (  -- library chat conversations (Chat page)
+CREATE TABLE IF NOT EXISTS chat_sessions (  -- chat conversations: Chat page (library) and the help assistant (help)
     id INTEGER PRIMARY KEY,
     title TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'library', -- library | help
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -319,6 +320,9 @@ def _migrate(conn):
         conn.execute("UPDATE videos SET watched_at=coalesce(watched_at, ?) WHERE status='done'", (now(),))
         conn.execute("UPDATE videos SET status='new' WHERE status IN ('saved','done')")
         conn.execute("UPDATE videos SET user_verdict=NULL WHERE user_verdict IS NOT NULL")
+        conn.commit()
+    if "kind" not in {r["name"] for r in conn.execute("PRAGMA table_info(chat_sessions)")}:
+        conn.execute("ALTER TABLE chat_sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'library'")
         conn.commit()
     pcols = {r["name"] for r in conn.execute("PRAGMA table_info(pending_changes)")}
     if "step" not in pcols:

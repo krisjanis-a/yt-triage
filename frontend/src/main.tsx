@@ -10,6 +10,7 @@ import { ChannelPage } from './pages/Channel';
 import { ChannelsPage } from './pages/Channels';
 import { ChatPage } from './pages/Chat';
 import { CuratePage } from './pages/Curate';
+import { HelpPage } from './pages/Help';
 import { HistoryPage } from './pages/History';
 import { InboxPage } from './pages/Inbox';
 import { PlaylistsPage } from './pages/Playlists';
@@ -36,6 +37,7 @@ const router = createBrowserRouter([
       { path: 'outputs/:id', Component: OutputPage },
       { path: 'chat', Component: ChatPage },
       { path: 'chat/:id', Component: ChatPage },
+      { path: 'help', Component: HelpPage },
       { path: 'settings', Component: SettingsPage },
       { path: 'settings/profile', Component: ProfilePage },
       { path: 'settings/runs', Component: RunsPage },

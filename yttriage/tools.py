@@ -8,7 +8,7 @@ in the app. Changing what an LLM can do means changing this file and nothing els
 import json
 from typing import Any
 
-from . import core, db
+from . import core, db, llm
 from .youtube import links as linkmod
 from .youtube.transcript import as_text
 
@@ -246,6 +246,70 @@ def list_pending_changes(conn) -> dict:
                         for r in rows[:500]], "total": len(rows)}
 
 
+# ── how the app itself works: help pages and a secret-free status snapshot (help assistant, library chat) ──
+
+def search_help(query: str, limit: int = 5) -> dict:
+    """Help entries (yttriage/help/*.md) matching the query, with the in-app link to each."""
+    from . import helpdocs
+    return {"entries": [{"question": e.question, "link": f"/help#{e.id}", "answer": e.markdown}
+                        for e in helpdocs.search(query, max(1, min(int(limit or 5), 10)))]}
+
+
+def get_app_state(conn, cfg: dict) -> dict:
+    """What is set up and what last happened. Booleans only for credentials: never keys, tokens or file contents."""
+    from .config import cookies_path, youtube_api_key
+    from .youtube import oauth
+    one = lambda sql: conn.execute(sql).fetchone()[0]  # noqa: E731
+    acct = oauth.status(cfg)
+    runs = [dict(r) for r in conn.execute(
+        "SELECT kind, started, finished, ok, error FROM runs WHERE id IN (SELECT max(id) FROM runs GROUP BY kind) "
+        "ORDER BY started DESC")]
+    return {
+        "ai_on": llm.ai_enabled(cfg), "ai_forced_off": llm.ai_forced_off(),
+        "youtube_api_key_set": bool(youtube_api_key()), "cookies_file_found": cookies_path(cfg) is not None,
+        "youtube_account": {"configured": acct["configured"], "connected": acct["connected"]},
+        "llm": {k: cfg["llm"].get(k) for k in ("provider", "triage_model", "summary_model", "chat_model")},
+        "triage": {k: cfg["triage"].get(k) for k in ("auto", "batch_size", "skip_shorts", "min_duration_s",
+                                                     "max_duration_s", "use_comments")},
+        "poll_interval_minutes": cfg["general"]["poll_interval_minutes"],
+        "max_age_days": cfg["general"]["max_age_days"],
+        "counts": {
+            "videos": one("SELECT count(*) FROM videos"),
+            "open_by_verdict": {r[0] or "untriaged": r[1] for r in conn.execute(
+                f"SELECT verdict, count(*) FROM videos v WHERE {db.OPEN_SQL} GROUP BY verdict")},
+            "channels": one("SELECT count(*) FROM channels"),
+            "rated_channels": one("SELECT count(*) FROM channel_ratings"),
+            "playlists": one("SELECT count(*) FROM playlists"),
+            "watch_history": one("SELECT count(*) FROM watch_history"),
+            "pending_changes": one("SELECT count(*) FROM pending_changes WHERE status IN ('proposed', 'approved')"),
+        },
+        "last_run_per_job": runs,
+    }
+
+
+SEARCH_HELP_TOOL = {
+    "name": "search_help", "description": "Search yt-triage's own help pages: how the app works (verdicts, ratings, "
+    "Watch Later changes, cookies, costs, the AI switch…). Use for questions about the app rather than the videos; "
+    "link answers to the returned /help#… pages.",
+    "input_schema": {"type": "object", "properties": {"query": {"type": "string"}, "limit": {"type": "integer"}},
+                     "required": ["query"], "additionalProperties": False}}
+
+APP_STATE_TOOL = {
+    "name": "get_app_state", "description": "Current setup and status of this yt-triage install: AI switch, which "
+    "credentials are present (yes/no only), models, triage settings, polling interval, library counts and the last "
+    "run of every background job with its error. Use it to explain why something did or did not happen.",
+    "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}}
+
+# The help assistant answers from the help pages (in its system prompt) and this one read-only status tool.
+HELP_TOOLS = [APP_STATE_TOOL]
+
+
+def call_help_tool(conn, cfg: dict, name: str, args: dict) -> dict:
+    if name == "get_app_state":
+        return get_app_state(conn, cfg)
+    return {"error": f"unknown tool {name}"}
+
+
 # ── Anthropic tool definitions for the built-in chat (same functions, same boundary) ──
 
 CHAT_TOOLS = [
@@ -302,6 +366,7 @@ CHAT_TOOLS = [
     {"name": "save_output", "description": "Save a Markdown document (plan, notes, list) to the user's Outputs.",
      "input_schema": {"type": "object", "properties": {"title": {"type": "string"}, "markdown": {"type": "string"}},
                       "required": ["title", "markdown"], "additionalProperties": False}},
+    SEARCH_HELP_TOOL,
 ]
 
 
@@ -330,4 +395,6 @@ def call_chat_tool(conn, cfg: dict, name: str, args: dict) -> dict:
             return list_pending_changes(conn)
         case "save_output":
             return save_output(conn, args["title"], args["markdown"], "chat")
+        case "search_help":
+            return search_help(args["query"], args.get("limit", 5))
     return {"error": f"unknown tool {name}"}

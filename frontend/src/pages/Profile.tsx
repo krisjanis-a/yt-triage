@@ -15,6 +15,7 @@ import {
   applySuggestion, BUCKETS, newRule, normalize, parse, serialize, type BucketModel, type ProfileModel,
 } from '../lib/profile';
 import { toast } from '../lib/toast';
+import { HelpTip } from '../guidance/HelpTip';
 import '../styles/settings.css';
 
 const LABEL: Record<ProfileBucket, string> = { watch: 'Watch', summary: 'Summary is enough', skip: 'Skip' };
@@ -137,7 +138,7 @@ function ProfileEditor({ saved }: { saved: string }) {
     <div className="p-settings">
       <div className="crumb"><Link to="/settings">← Settings</Link></div>
       <div className="page-h">
-        <h1>Interest profile</h1>
+        <h1>Interest profile <HelpTip id="profile" label="How is the profile used?" /></h1>
         <span className="sub">The triage AI reads this for every batch of videos.</span>
         <span className="spacer" />
         <div className="pf-actions">
@@ -160,7 +161,7 @@ function ProfileEditor({ saved }: { saved: string }) {
           <textarea className="profile-ed" spellCheck={false} value={raw} onChange={(e) => setRaw(e.target.value)}
             aria-label="Interest profile (Markdown)" />
         ) : (
-          <div className="pf">
+          <div className="pf" data-tour="profile.editor">
             <section className={`pf-card pf-about${flash === 'about' ? ' flash' : ''}${edited.about ? ' edited' : ''}`}>
               <header><h3>About me</h3>{edited.about && <EditedTag />}<span className="muted small">optional</span></header>
               <p className="pf-hint">Context the AI cannot see in the videos: what you do, what you are learning, how much time you have.</p>
@@ -328,7 +329,7 @@ function SuggestionsPanel({ onApply }: { onApply: (s: ProfileSuggestion, option?
   const evidence = d ? EVIDENCE.filter(([k]) => d.evidence[k]).map(([k, l]) => `${num(d.evidence[k])} ${l}`) : [];
 
   return (
-    <section className="panel-card sugg">
+    <section className="panel-card sugg" data-tour="profile.suggestions">
       <header>
         <h3>Suggestions</h3>
         {d?.generated_at && !running && <span className="muted small">{ago(d.generated_at)}</span>}

@@ -30,7 +30,7 @@ export function AppsPage() {
     <div className="p-apps">
       <Async q={q}>
         {(d) => (
-          <div className="launcher">
+          <div className="launcher" data-tour="apps.tiles">
             {d.apps.map((a) => (
               <Link key={a.name} className="tile" to={a.href || `/apps/${a.name}`} title={a.description}>
                 <span className="ico">

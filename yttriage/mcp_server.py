@@ -103,6 +103,14 @@ def get_channel_ratings() -> dict[str, Any]:
 
 
 @server.tool()
+def search_help(query: str, limit: int = 5) -> dict[str, Any]:
+    """Search yt-triage's own help pages (how the app works: verdicts, ratings, Watch Later changes, cookies, costs).
+    For questions about the app rather than the videos."""
+    _conn().close()  # same AI-switch check as every other tool
+    return tools.search_help(query, limit)
+
+
+@server.tool()
 def list_playlists() -> dict[str, Any]:
     """Imported playlists and their ids (use as `source` in search_videos)."""
     return tools.list_playlists(_conn())

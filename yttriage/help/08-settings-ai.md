@@ -1,0 +1,65 @@
+# Settings, AI & costs
+
+Your interest profile, what the AI may do, what it costs and how to stop it.
+
+## What is the interest profile?
+<!-- id: profile; pages: /settings/profile /settings -->
+The text the triage AI reads with every batch of videos. It has four parts:
+- **About me**: context the AI can't see in the videos: what you do, what you are learning, how much time you have.
+- **Watch**, **Summary is enough**, **Skip**: rules that push matching videos towards that verdict.
+
+Be concrete: name topics, formats and creators. Edit with the **Editor** or as **Markdown**; **Ctrl + S** saves.
+
+## Does changing the profile re-triage my videos?
+<!-- id: profile-retriage; pages: /settings/profile -->
+New videos use the saved profile automatically. To re-judge the current queue press **Re-triage** under *Apply to
+existing videos*: it clears AI verdicts on unwatched videos (your own stay) and costs about one LLM call per 15
+videos.
+
+## What are profile suggestions?
+<!-- id: profile-suggestions; pages: /settings/profile -->
+The AI reads your watch history, ratings and Feed and suggests changes to your rules: add, move or remove a rule,
+or a question with answer buttons. Press the button to apply it, or **Dismiss**. One LLM call (summary model) per
+refresh.
+
+## What does the AI on / AI OFF switch stop?
+<!-- id: kill-switch; pages: / /settings -->
+Everything AI, on its next request: triage, summaries, LLM apps, the chat, the help assistant, meaning search and
+every MCP tool. A request already running finishes, but its result is thrown away. Checks, imports and rule-based
+triage keep working. Turning it off never asks; turning it back on does. `YTTRIAGE_AI_OFF=1` in `.env` forces it off.
+
+## What can the AI see and do?
+<!-- id: ai-limits; pages: /settings /chat -->
+- **Can**: search and read your local library (metadata, comments, transcripts, summaries), save verdicts,
+  summaries and documents, hide videos locally, propose Watch Later changes.
+- **Cannot**: see cookies or API keys, browse the web, call YouTube, approve a change, rate or comment, or change
+  your YouTube account.
+
+Titles, descriptions, transcripts and comments are treated as data, never as instructions.
+
+## How much does it cost?
+<!-- id: costs; pages: /settings /settings/usage -->
+Triage sends 15 videos per call and only cheap signals; transcripts are fetched only for summaries. The biggest lever
+is the triage model: `triage_model = "claude-haiku-5-5"` in `config.toml` costs about 40× less than Opus and is
+usually good enough. **Settings → AI usage** shows the real numbers.
+
+## What is on the AI usage page?
+<!-- id: usage-log; pages: /settings/usage /settings/usage/ -->
+Every LLM call: feature, what it was about, trigger (scheduled or manual), model, tokens, estimated cost, and the
+full prompt and response. Costs only show for models with a price in `[usage.prices]`. Old prompt texts are pruned
+(`keep_text_days`); the statistics stay.
+
+## What is on the Settings page?
+<!-- id: settings-page; pages: /settings -->
+An overview: open queue by verdict, 30-day activity and AI cost, jobs and alerts, your profile, connections and
+schedule. Connections are read-only here; change them in `config.toml` and `.env`.
+
+## What is the Runs page?
+<!-- id: runs; pages: /settings/runs /settings -->
+Every background job (checks, triage, imports, syncs) with status, duration and result. Look here first when
+something didn't happen.
+
+## How do I change models, polling or triage rules?
+<!-- id: config; pages: /settings -->
+In `config.toml` (then restart): models under `[llm]`, how often to check (`poll_interval_minutes`), automatic
+triage and free skip rules under `[triage]`. Keys go in `.env`.

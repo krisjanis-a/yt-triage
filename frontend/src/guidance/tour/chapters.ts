@@ -1,0 +1,181 @@
+// The guided tour, in full-tour order. Anchors are data-tour="…" attributes in the pages; tests/test_help.py checks
+// that every anchor named here exists in the frontend source. Raise a chapter's version when it changes noticeably.
+import { get } from '../../api/client';
+import type { Chapter } from './types';
+
+const exact = (p: string) => (path: string) => path === p;
+const under = (p: string) => (path: string) => path.startsWith(p);
+
+/** Any stored video, for the video-page chapter: the best Watch first, otherwise anything. */
+async function someVideo(): Promise<string> {
+  for (const params of [{ verdict: 'watch' }, { verdict: 'all', show: 'all' }]) {
+    const r = await get<{ rows: { id: string }[] }>('/api/videos', params).catch(() => ({ rows: [] }));
+    if (r.rows[0]) return `/video/${encodeURIComponent(r.rows[0].id)}`;
+  }
+  return '/';
+}
+
+export const CHAPTERS: Chapter[] = [
+  {
+    id: 'basics', title: 'Getting around', version: 1,
+    summary: 'The menu, search, Check now, the AI switch and where help lives.',
+    segments: [{
+      url: () => '/', match: exact('/'),
+      steps: [
+        { title: 'Welcome to yt-triage', body: 'A short tour of the main parts. End it any time with × or Esc, and replay any part from Help.' },
+        { anchor: 'nav.main', title: 'Main menu', side: 'right',
+          body: 'Your library (Feed, Channels, Playlists, History) on top; Apps, Chat, Help and Settings below.' },
+        { anchor: 'mast.search', title: 'Search', side: 'bottom',
+          body: 'Searches titles, channels and topics. On the Feed it keeps your filters; elsewhere it searches everything.' },
+        { anchor: 'mast.check', title: 'Check now', side: 'bottom', align: 'end',
+          body: 'Checks your channels for new videos and triages them. It also runs by itself every few hours. Progress shows in the Activity list beside it.' },
+        { anchor: 'mast.ai', title: 'AI switch', side: 'bottom', align: 'end',
+          body: 'One click stops all AI: triage, summaries, chat, MCP. Checks and imports keep running.' },
+        { anchor: 'mast.help', title: 'Help for this page', side: 'bottom', align: 'end',
+          body: 'Opens answers for the page you are on, a search over all help, and an assistant you can ask about the app.' },
+      ],
+    }],
+  },
+  {
+    id: 'feed', title: 'The Feed', version: 1,
+    summary: 'Verdicts, filters and what to do with each video.',
+    segments: [{
+      url: () => '/', match: exact('/'),
+      steps: [
+        { anchor: 'feed.chips', title: 'Verdicts', side: 'bottom',
+          body: 'Watch = worth seeing as a video. Summary = reading is enough. Skip = not worth your time. The numbers are videos still waiting.' },
+        { anchor: 'feed.filters', title: 'Filters', side: 'bottom',
+          body: 'Watched or not, source (subscriptions, Watch Later, a playlist), sort order and length. They stay in the address, so you can bookmark a view.' },
+        { anchor: 'video.why', title: 'Why this verdict', side: 'bottom', optional: true,
+          body: 'The AI’s one-line reason. It only reads the title, channel, length, description and top comments, plus your profile and channel rating.' },
+        { anchor: 'video.actions', title: 'Act on a video', side: 'top', optional: true,
+          body: 'Watch opens YouTube and marks it watched. Details shows the summary. Rate and comment are private notes. Watched and Hide take it out of the Feed.' },
+        { anchor: 'feed.shortcuts', title: 'Keyboard', side: 'bottom', align: 'end',
+          body: 'j / k to move, Enter for details, o to watch, w for watched, x to hide.' },
+      ],
+    }],
+  },
+  {
+    id: 'video', title: 'A video page', version: 1,
+    summary: 'Verdict, your comment and summaries.',
+    segments: [{
+      url: someVideo, match: under('/video/'),
+      steps: [
+        { anchor: 'vpage.verdict', title: 'AI verdict', side: 'bottom',
+          body: 'The verdict, score and reason. Click watch, summary or skip to set it yourself, or Re-triage to ask the AI again.' },
+        { anchor: 'vpage.comment', title: 'My comment', side: 'top',
+          body: 'Your private note on the video, kept for later AI evaluation. Never posted to YouTube.' },
+        { anchor: 'vpage.summary', title: 'Summary', side: 'top',
+          body: 'Summarize fetches the transcript and writes key points with timestamps (one AI call). It is stored, so reading it again is free.' },
+      ],
+    }],
+  },
+  {
+    id: 'channels', title: 'Channels & ratings', version: 1,
+    summary: 'Following channels and how ratings steer triage.',
+    segments: [{
+      url: () => '/channels', match: exact('/channels'),
+      steps: [
+        { anchor: 'channels.account', title: 'Subscriptions', side: 'bottom',
+          body: 'Connect your YouTube account once and your subscription list syncs every day. Without it, import subscriptions.csv from Google Takeout.' },
+        { anchor: 'channels.legend', title: 'Channel ratings', side: 'bottom',
+          body: '10 = always Watch, no AI call. 1–9 = the AI weighs your trust. 0 = collected but auto-skipped. Unrated = the AI judges the video alone.' },
+      ],
+    }],
+  },
+  {
+    id: 'watchlater', title: 'Watch Later cleanup', version: 1,
+    summary: 'Importing playlists and cleaning up Watch Later safely.',
+    segments: [
+      {
+        url: () => '/playlists', match: exact('/playlists'),
+        steps: [
+          { anchor: 'playlists.import', title: 'Import', side: 'bottom',
+            body: 'Import Watch Later (needs a cookies file) or any playlist by URL. Imported playlists are triaged only when you press Triage.' },
+          { anchor: 'playlists.acts', title: 'Playlist actions', side: 'top', optional: true,
+            body: 'Refresh re-imports, Triage judges the untriaged videos, Curate opens the Watch Later cleanup. Remove only forgets it here.' },
+        ],
+      },
+      {
+        url: () => '/curate', match: exact('/curate'),
+        steps: [
+          { anchor: 'curate.filters', title: 'Find videos', side: 'top',
+            body: 'Combine keywords, topic, meaning, verdict, channel rating, age, length, unavailable or duplicate videos.' },
+          { anchor: 'curate.prompt', title: 'Ask the AI to pick', side: 'top',
+            body: 'Describe what to find, e.g. “news that is outdated by now”. The result can be combined with the filters.' },
+          { anchor: 'curate.tabs', title: 'Nothing changes until you approve', side: 'bottom',
+            body: 'Ticked videos go to Pending. Only Approve changes YouTube, and Done lets you put removed or moved videos back.' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'history', title: 'History', version: 1,
+    summary: 'Searching everything you watched, by words or meaning.',
+    segments: [{
+      url: () => '/history', match: exact('/history'),
+      steps: [
+        { anchor: 'history.search', title: 'Search your history', side: 'bottom',
+          body: 'Text finds the words; Meaning finds videos about something, even in other words (“guy restoring an old boat”).' },
+        { anchor: 'history.timeline', title: 'Timeline', side: 'bottom', optional: true,
+          body: 'How much you watched per month. It follows your search, so it shows when you watched a topic. Click a month to narrow.' },
+        { anchor: 'history.sources', title: 'Sources & indexing', side: 'top',
+          body: 'Import Google Takeout or sync recent history, then look up details and build the meaning-search index once.' },
+      ],
+    }],
+  },
+  {
+    id: 'ai', title: 'Apps & chat', version: 1,
+    summary: 'Mini-apps, saved documents and the library chat.',
+    segments: [
+      {
+        url: () => '/apps', match: exact('/apps'),
+        steps: [
+          { anchor: 'apps.tiles', title: 'Apps', side: 'bottom',
+            body: 'Learning plans from a playlist, a subscription digest and the Watch Later curator. Results are saved to Outputs.' },
+        ],
+      },
+      {
+        url: () => '/chat', match: under('/chat'),
+        steps: [
+          { anchor: 'chat.ask', title: 'Chat about your library', side: 'top',
+            body: 'Ask what to watch, what was said in a video, or for a plan. It reads your library only and can propose Watch Later changes for you to approve.' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'settings', title: 'Settings & profile', version: 1,
+    summary: 'The overview, your interest profile and AI costs.',
+    segments: [
+      {
+        url: () => '/settings', match: exact('/settings'),
+        steps: [
+          { anchor: 'settings.kpis', title: 'Overview', side: 'bottom',
+            body: 'Your library, queue, AI spend and job health at a glance.' },
+          { anchor: 'settings.sections', title: 'Sections', side: 'top',
+            body: 'Interest profile, AI usage (every call with its cost), connections and recent runs. Look at Recent runs first when something didn’t happen.' },
+        ],
+      },
+      {
+        url: () => '/settings/profile', match: exact('/settings/profile'),
+        steps: [
+          { anchor: 'profile.editor', title: 'Interest profile', side: 'top',
+            body: 'The AI reads this for every batch of videos. Be concrete: name topics, formats and creators under Watch, Summary is enough and Skip.' },
+          { anchor: 'profile.suggestions', title: 'Suggestions', side: 'left', optional: true,
+            body: 'The AI reads your history and ratings and suggests rules. Add the ones you agree with.' },
+        ],
+      },
+    ],
+  },
+];
+
+/** The chapter (and its segment) that covers a page, for "Tour this page". */
+export function chapterForPath(path: string): { chapter: Chapter; segment: number } | null {
+  // the specific chapters first: on the Feed, "Tour this page" means the Feed chapter, not Getting around
+  for (const chapter of [...CHAPTERS.slice(1), CHAPTERS[0]]) {
+    const segment = chapter.segments.findIndex((s) => s.match(path));
+    if (segment >= 0) return { chapter, segment };
+  }
+  return null;
+}

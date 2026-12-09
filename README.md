@@ -90,6 +90,15 @@ store in a way that tools running in WSL can't read, so export a file instead:
 The cookie file is equivalent to your logged-in session. It stays in `data/` (git-ignored), is only read by the core,
 and is never given to an LLM.
 
+## Help, guided tour and help assistant
+- **Help** (left menu): every feature in short answers, searchable, from `yttriage/help/*.md`, plus the guided tour
+  (driver.js popovers on the real buttons; take it all or replay one part).
+- **?** in the top bar: help for the current page, **▶ Tour this page**, and **Ask**: an assistant that answers
+  from the help pages and a secret-free status snapshot (`get_app_state`: which keys are set, models, last runs).
+  It uses `[llm] help_model` (default `claude-haiku-5-5` on Anthropic, `chat_model` otherwise) and counts as AI for
+  the kill switch. The library chat and MCP can also look things up with `search_help`.
+- Writing help: see `CLAUDE.md`; `tests/test_help.py` keeps links, routes and tour anchors consistent.
+
 ## What the AI can and cannot do
 Every LLM capability is listed in [`yttriage/tools.py`](yttriage/tools.py), used by both the built-in chat and the
 MCP server:

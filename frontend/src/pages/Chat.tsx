@@ -148,7 +148,7 @@ export function ChatPage() {
               )}
               <div ref={end} />
             </div>
-            <form className="ask" onSubmit={(e) => void send(e)}>
+            <form className="ask" onSubmit={(e) => void send(e)} data-tour="chat.ask">
               <textarea rows={2} placeholder="Ask…" value={text} autoFocus onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {

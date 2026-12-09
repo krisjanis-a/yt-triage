@@ -10,6 +10,7 @@ import { num } from '../lib/format';
 import { kick, useLiveState, useManualRefreshPrompt } from '../lib/jobs';
 import { LAYOUTS, usePref } from '../lib/prefs';
 import { toast } from '../lib/toast';
+import { HelpTip } from '../guidance/HelpTip';
 import '../styles/inbox.css';
 
 const VERDICT_CHIPS = [
@@ -68,7 +69,7 @@ export function InboxPage() {
 
   return (
     <div className="p-inbox">
-      <nav className="chips" aria-label="Verdict">
+      <nav className="chips" aria-label="Verdict" data-tour="feed.chips">
         {VERDICT_CHIPS.map(([v, label, color]) => (
           <Link key={v} to={feedUrl(f, { verdict: v })} className={f.verdict === v ? 'on' : ''}>
             {color && <span className="d" style={{ background: color }} />}
@@ -80,8 +81,9 @@ export function InboxPage() {
           title={everything ? 'Back to the default view (Watch, not watched yet)' : 'Every video: any verdict, watched or not, any source and length'}>
           {everything ? 'Default view' : 'Show all'}
         </Link>
+        <HelpTip id="verdicts" label="What do Watch, Summary and Skip mean?" />
       </nav>
-      <div className="filters">
+      <div className="filters" data-tour="feed.filters">
         <form onSubmit={(e) => e.preventDefault()}>
           <select value={f.show} title="Which videos" onChange={(e) => set({ show: e.target.value })}>
             {SHOWS.map(([s, l]) => <option key={s} value={s}>{l}</option>)}

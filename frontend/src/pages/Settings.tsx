@@ -64,7 +64,7 @@ function Overview({ d }: { d: SettingsData }) {
       </div>
 
       <h2 className="dash-h">Sections</h2>
-      <div className="sect-grid">
+      <div className="sect-grid" data-tour="settings.sections">
         <ProfileCard profile={d.profile} suggestions={d.profile_suggestions} />
         <UsageCard o={o} llm={d.llm} />
         <ConnectionsCard d={d} />
@@ -78,7 +78,7 @@ function Kpis({ o }: { o: SettingsOverview }) {
   const open = Object.values(o.open).reduce((a, b) => a + (b ?? 0), 0);
   const untriaged = o.open.untriaged ?? 0;
   return (
-    <div className="kpis">
+    <div className="kpis" data-tour="settings.kpis">
       <Kpi label="Open queue" value={num(open)} ring={pct(open - untriaged, open)} ringTitle="triaged"
         sub={untriaged ? <><b className="warn">{num(untriaged)}</b> waiting for triage</> : 'all triaged'} />
       <Kpi label="Worth watching" value={num(o.open.watch ?? 0)} tone="watch" icon="▶"
