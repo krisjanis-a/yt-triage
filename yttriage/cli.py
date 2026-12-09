@@ -57,7 +57,7 @@ def main():
     q = sub.add_parser("search", help="semantic search from the terminal (for trying out queries)")
     q.add_argument("query")
     q.add_argument("-k", type=int, default=15)
-    q.add_argument("--status", default="all", help="open | new | saved | done | hidden | all (default: all)")
+    q.add_argument("--status", default="all", help="open | watched | hidden | all (default: all)")
     q.add_argument("-t", "--transcripts", action="store_true", help="search transcript passages instead of videos")
     q.add_argument("--video", default="", help="with -t: search inside one video")
     q.add_argument("-m", "--mode", default="hybrid", choices=["hybrid", "vector", "keyword"])

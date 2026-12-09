@@ -11,6 +11,7 @@ import {
 import { toast } from '../lib/toast';
 import { get } from './client';
 import type {
+  ChannelDetail,
   ChannelsData,
   CurateResults,
   CurateSummary,
@@ -45,11 +46,11 @@ export const MANUAL = { manual: true } as const;
 export type VideoFilters = {
   verdict: string;
   source: string;
-  status: string;
+  show: string;  // unwatched (default) | watched | hidden | all
   q: string;
   order: string;
   max_min: number;
-  watched: string;
+  channel: string;
   page: number;
 };
 
@@ -59,6 +60,7 @@ export const keys = {
   sources: ['sources'] as const,
   video: (id: string) => ['video', id] as const,
   channels: ['channels'] as const,
+  channel: (id: string) => ['channel', id] as const,
   playlists: ['playlists'] as const,
   history: (search: string) => ['history', search] as const,
   apps: ['apps'] as const,
@@ -87,6 +89,9 @@ export const useVideo = (id: string) =>
 
 export const useChannels = () =>
   useQuery({ queryKey: keys.channels, queryFn: () => get<ChannelsData>('/api/channels') });
+
+export const useChannel = (id: string) =>
+  useQuery({ queryKey: keys.channel(id), queryFn: () => get<ChannelDetail>(`/api/channels/${encodeURIComponent(id)}`) });
 
 export const usePlaylists = () =>
   useQuery({ queryKey: keys.playlists, queryFn: () => get<PlaylistsData>('/api/playlists') });

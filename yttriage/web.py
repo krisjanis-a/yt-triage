@@ -11,7 +11,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import runner
+from . import db, runner
 from .api import router as api_router
 from .api.deps import conn
 from .config import load_config
@@ -79,9 +79,9 @@ def output_md(oid: int):
 
 @app.get("/out/{vid}", include_in_schema=False)
 def open_on_youtube(vid: str):
-    """Marks the video as done when you open it on YouTube."""
+    """Marks the video as watched when you open it on YouTube."""
     with conn() as c:
-        c.execute("UPDATE videos SET status='done' WHERE id=? AND status IN ('new','saved')", (vid,))
+        c.execute("UPDATE videos SET watched_at=? WHERE id=? AND watched_at IS NULL", (db.now(), vid))
         c.commit()
     return RedirectResponse(f"https://www.youtube.com/watch?v={quote(vid)}")
 

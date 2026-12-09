@@ -5,7 +5,7 @@ from fastapi.responses import PlainTextResponse
 from .. import core, db, runner
 from ..config import load_config
 from ..youtube import links as linkmod
-from .deps import AVATAR_SQL, conn, json_list, render_md, row, rows
+from .deps import AVATAR_SQL, conn, json_list, parse_rating, render_md, row, rows
 
 router = APIRouter(tags=["videos"])
 
@@ -14,12 +14,14 @@ ORDERS = {"score": "v.score IS NULL, v.score DESC, v.published_at DESC",
           "newest": "v.published_at DESC", "oldest": "v.published_at ASC",
           "shortest": "v.duration_s IS NULL, v.duration_s ASC", "position": "s.position ASC"}
 LIST_COLS = ("v.id, v.title, v.channel_id, v.channel_title, v.published_at, v.duration_s, v.verdict, v.score, v.reason, "
-             "v.topics, v.status, v.user_verdict, v.watched_at")
+             "v.topics, v.status, v.user_rating, v.watched_at")
+# Feed "show" filter
+SHOWS = {"unwatched": db.OPEN_SQL, "watched": "v.watched_at IS NOT NULL", "hidden": "v.status='hidden'", "all": ""}
 
 
 @router.get("/videos")
-def list_videos(verdict: str = "watch", source: str = "", status: str = "open", q: str = "", order: str = "score",
-                max_min: int = 0, watched: str = "", page: int = 1):
+def list_videos(verdict: str = "watch", source: str = "", show: str = "unwatched", q: str = "", order: str = "score",
+                max_min: int = 0, channel: str = "", page: int = 1):
     page = max(1, page)
     where, args, join = [], [], ""
     if source:
@@ -32,15 +34,11 @@ def list_videos(verdict: str = "watch", source: str = "", status: str = "open", 
     elif verdict in db.VERDICTS:
         where.append("v.verdict=?")
         args.append(verdict)
-    if status == "open":  # default: new + saved
-        where.append("v.status IN ('new','saved')")
-    elif status != "all":
-        where.append("v.status=?")
-        args.append(status)
-    if watched == "yes":
-        where.append("v.watched_at IS NOT NULL")
-    elif watched == "no":
-        where.append("v.watched_at IS NULL")
+    if cond := SHOWS.get(show, db.OPEN_SQL):
+        where.append(cond)
+    if channel:
+        where.append("v.channel_id=?")
+        args.append(channel)
     if max_min:
         where.append("v.duration_s <= ?")
         args.append(max_min * 60)
@@ -54,7 +52,7 @@ def list_videos(verdict: str = "watch", source: str = "", status: str = "open", 
             f"""SELECT {LIST_COLS}, (SELECT 1 FROM summaries m WHERE m.video_id=v.id) IS NOT NULL AS has_summary,
                        {AVATAR_SQL} AS channel_thumb,
                        (SELECT group_concat(vs.source, char(31)) FROM video_sources vs WHERE vs.video_id=v.id) AS sources
-                {sql} ORDER BY {"v.status='saved' DESC, " if status == "open" else ""}{ORDERS.get(order, ORDERS['score'])}
+                {sql} ORDER BY {ORDERS.get(order, ORDERS['score'])}
                 LIMIT ? OFFSET ?""", [*args, PER_PAGE, (page - 1) * PER_PAGE]))
     for r in out:
         r["topics"] = json_list(r["topics"])
@@ -86,6 +84,7 @@ def get_video(vid: str):
             "video": {**v, "topics": json_list(v.get("topics")), "tags": json_list(v.get("tags"))},
             "channel_thumb": avatar,
             "channel_rating": db.channel_rating(c, v["channel_id"]) if v["channel_id"] else None,
+            "channel_note": db.channel_note(c, v["channel_id"]) if v["channel_id"] else "",
             "links": ex["links"], "chapters": ex["chapters"],
             "comments": [{"author": r["author"], "likes": r["likes"], "text": r["text"]} for r in db.comments_of(c, vid, 20)],
             "summary": {"html": render_md(summary["markdown"]), "model": summary["model"],
@@ -105,14 +104,13 @@ def update_video(vid: str, body: dict = Body(...)):
             if body["status"] not in db.STATUSES:
                 raise HTTPException(400, "bad status")
             c.execute("UPDATE videos SET status=? WHERE id=?", (body["status"], vid))
-        if "user_verdict" in body:
-            uv = body["user_verdict"] if body["user_verdict"] in ("up", "down") else None
-            c.execute("UPDATE videos SET user_verdict=? WHERE id=?", (uv, vid))
+        if "user_rating" in body:  # 0-10 or '' / None = unrated; no triage effect yet
+            c.execute("UPDATE videos SET user_rating=? WHERE id=?", (parse_rating(body["user_rating"]), vid))
         if "verdict" in body:  # manual override
             db.set_triage(c, vid, body["verdict"], body.get("score"), body.get("reason", "set by you"), None, "user")
         if "notes" in body:
             c.execute("UPDATE videos SET notes=? WHERE id=?", (str(body["notes"])[:5000], vid))
-        if "watched" in body:  # informational flag only: no status or triage change
+        if "watched" in body:  # watched videos leave the Feed's default view
             c.execute("UPDATE videos SET watched_at=? WHERE id=?", (db.now() if body["watched"] else None, vid))
         c.commit()
     return {"ok": True}

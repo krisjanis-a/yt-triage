@@ -36,9 +36,9 @@ CREATE TABLE IF NOT EXISTS videos (
     topics TEXT DEFAULT '[]',
     triaged_at TEXT,
     triaged_by TEXT,                      -- rule | model id | mcp
-    user_verdict TEXT,                    -- up | down (feedback for triage)
-    status TEXT NOT NULL DEFAULT 'new',   -- new | saved | done | hidden
-    notes TEXT DEFAULT ''
+    user_verdict TEXT,                    -- legacy, unused (thumbs up/down, cleared on start)
+    status TEXT NOT NULL DEFAULT 'new',   -- new | hidden (legacy saved/done are migrated on start)
+    notes TEXT DEFAULT ''                 -- your comment on the video
 );
 CREATE INDEX IF NOT EXISTS videos_verdict ON videos (verdict, status);
 CREATE INDEX IF NOT EXISTS videos_channel ON videos (channel_id);
@@ -46,6 +46,11 @@ CREATE TABLE IF NOT EXISTS channel_ratings (  -- your 0-10 rating of a channel, 
     channel_id TEXT PRIMARY KEY,
     rating INTEGER NOT NULL CHECK (rating BETWEEN 0 AND 10),  -- 0 = auto-skip, 10 = auto-watch, 1-9 = hint to the AI
     rated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS channel_notes (  -- your comment on a channel, followed or not
+    channel_id TEXT PRIMARY KEY,
+    note TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS channel_avatars (  -- avatar URL cache for channels you don't follow (URLs only, no files)
     channel_id TEXT PRIMARY KEY,
@@ -203,7 +208,7 @@ CREATE TABLE IF NOT EXISTS settings (
 """
 
 VERDICTS = ["watch", "summary", "skip"]
-STATUSES = ["new", "saved", "done", "hidden"]
+STATUSES = ["new", "hidden"]
 RATING_MUTE, RATING_ALWAYS = 0, 10  # the two channel ratings triage decides by rule, without the AI
 WATCH_LATER = "WL"
 
@@ -256,6 +261,15 @@ def _migrate(conn):
     vcols = {r["name"] for r in conn.execute("PRAGMA table_info(videos)")}
     if "watched_at" not in vcols:  # your own "I watched this" flag; informational only, changes nothing else
         conn.execute("ALTER TABLE videos ADD COLUMN watched_at TEXT")
+        conn.commit()
+    if "user_rating" not in vcols:  # your 0-10 rating of the video; no score effect yet, the LLM can read it
+        conn.execute("ALTER TABLE videos ADD COLUMN user_rating INTEGER CHECK (user_rating BETWEEN 0 AND 10)")
+        conn.commit()
+    # Saved and Done are gone: Done meant "opened on YouTube" -> watched; Saved -> back to normal. Thumbs are dropped.
+    if conn.execute("SELECT 1 FROM videos WHERE status IN ('saved','done') OR user_verdict IS NOT NULL LIMIT 1").fetchone():
+        conn.execute("UPDATE videos SET watched_at=coalesce(watched_at, ?) WHERE status='done'", (now(),))
+        conn.execute("UPDATE videos SET status='new' WHERE status IN ('saved','done')")
+        conn.execute("UPDATE videos SET user_verdict=NULL WHERE user_verdict IS NOT NULL")
         conn.commit()
     pcols = {r["name"] for r in conn.execute("PRAGMA table_info(pending_changes)")}
     if "step" not in pcols:
@@ -312,7 +326,26 @@ def set_channel_rating(conn, channel_id: str, rating: int | None):
     conn.commit()
 
 
+def channel_note(conn, channel_id: str) -> str:
+    r = conn.execute("SELECT note FROM channel_notes WHERE channel_id=?", (channel_id,)).fetchone()
+    return r["note"] if r else ""
+
+
+def set_channel_note(conn, channel_id: str, note: str):
+    note = (note or "").strip()[:5000]
+    if not note:
+        conn.execute("DELETE FROM channel_notes WHERE channel_id=?", (channel_id,))
+    else:
+        conn.execute("""INSERT INTO channel_notes(channel_id, note, updated_at) VALUES(?,?,?)
+                        ON CONFLICT(channel_id) DO UPDATE SET note=excluded.note, updated_at=excluded.updated_at""",
+                     (channel_id, note, now()))
+    conn.commit()
+
+
 # ── videos ──
+
+# what the Feed shows by default: not hidden and not watched yet
+OPEN_SQL = "v.status='new' AND v.watched_at IS NULL"
 
 VIDEO_FIELDS = ["channel_id", "channel_title", "title", "description", "published_at", "duration_s", "is_short",
                 "is_live", "view_count", "like_count", "comment_count", "tags", "meta_source", "meta_at"]

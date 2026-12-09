@@ -5,8 +5,9 @@ from contextlib import contextmanager
 
 import markdown as md_lib
 import nh3
+from fastapi import HTTPException
 
-from .. import runner
+from .. import db, runner
 
 
 @contextmanager
@@ -41,11 +42,23 @@ def render_md(text: str) -> str:
 
 
 def nav_counts(c) -> dict:
-    """Sidebar badges: open videos per verdict and the Saved list size."""
+    """Badges: open (unwatched, not hidden) videos per verdict."""
     counts = {r["verdict"] or "untriaged": r["n"] for r in c.execute(
-        "SELECT verdict, count(*) n FROM videos WHERE status IN ('new','saved') GROUP BY verdict")}
-    saved = c.execute("SELECT count(*) FROM videos WHERE status='saved'").fetchone()[0]
-    return {"verdicts": counts, "saved": saved}
+        f"SELECT verdict, count(*) n FROM videos v WHERE {db.OPEN_SQL} GROUP BY verdict")}
+    return {"verdicts": counts}
+
+
+def parse_rating(v) -> int | None:
+    """'' / None = unrated; otherwise an integer 0-10."""
+    if v in (None, ""):
+        return None
+    try:
+        r = int(v)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "rating must be 0-10")
+    if not db.RATING_MUTE <= r <= db.RATING_ALWAYS:
+        raise HTTPException(400, "rating must be 0-10")
+    return r
 
 
 # channel avatar URL for a videos row aliased v

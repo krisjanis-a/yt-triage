@@ -1,11 +1,14 @@
 import { useState } from 'react';
-import { useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 
 import { getText, post } from '../api/client';
 import { keys, queryClient, useAction, useVideo } from '../api/queries';
 import type { Status, Verdict, VideoDetail } from '../api/types';
-import { RatingSelect } from '../components/RatingSelect';
-import { Async, Avatar, Score, useTitle, VerdictBadge } from '../components/ui';
+import { CommentBox } from '../components/CommentBox';
+import { PlayIcon } from '../components/Icon';
+import { RatingSelect, VideoRatingSelect } from '../components/RatingSelect';
+import { Async, Avatar, Dots, Score, useTitle, VerdictBadge } from '../components/ui';
+import '../styles/videolist.css';
 import { ago, dur, localtime, num, ytThumb } from '../lib/format';
 import { kick, useLiveState } from '../lib/jobs';
 import { useThumbs } from '../lib/prefs';
@@ -68,78 +71,110 @@ function VideoView({ d }: { d: VideoDetail }) {
   const useful = d.links.filter((l) => l.category === 'resource' || l.category === 'youtube');
   const other = d.links.filter((l) => l.category !== 'resource' && l.category !== 'youtube');
   const t = d.transcript;
+  const hidden = v.status === 'hidden';
+  const watch = () => {
+    window.open(`/out/${v.id}`, '_blank', 'noopener');  // the server marks it watched
+    setTimeout(refresh, 800);
+  };
 
   return (
     <div className="grid">
-      <div>
-        <a className="player" href={`/out/${v.id}`} target="_blank" rel="noopener" title="Watch on YouTube (marks it done)"
-          onClick={() => setTimeout(refresh, 800)}>
-          {thumbs && <img src={ytThumb(v.id, 'hqdefault')} alt="" />}
-          <span className="play">
-            <svg viewBox="0 0 24 24" width="26" height="26" fill="#fff" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" /></svg>
-          </span>
-          <span className="hint">Opens on YouTube</span>
-          {v.duration_s ? <span className="len">{dur(v.duration_s)}</span> : null}
-          {v.watched_at && <span className="bar-s" title="Watched" />}
-        </a>
-        <h1>{v.title || v.id}</h1>
-        <div className="owner">
-          <a href={`https://www.youtube.com/channel/${v.channel_id}`} target="_blank" rel="noopener" title="Channel on YouTube">
-            <Avatar src={d.channel_thumb} name={v.channel_title} />
+      <div className="main">
+        <section className="head">
+          <a className={`thumb ${thumbs ? '' : 'no-img'}`} href={`/out/${v.id}`} target="_blank" rel="noopener"
+            title="Watch on YouTube (marks it watched)" onClick={(e) => { e.preventDefault(); watch(); }}>
+            {thumbs && <img src={ytThumb(v.id, 'hqdefault')} alt="" />}
+            <span className="play"><PlayIcon size={18} /></span>
+            {v.duration_s ? <span className="len">{dur(v.duration_s)}</span> : null}
+            {v.watched_at && <span className="bar-s" title="Watched" />}
           </a>
-          <div className="who">
-            <b>{v.channel_title}</b>
-            <span className="muted small">sources: {d.sources.join(', ')} · status: {v.status}</span>
+          <div className="info">
+            <h1>{v.title || v.id}</h1>
+            <div className="meta">
+              <Dots>{[
+                v.duration_s ? dur(v.duration_s) : null,
+                v.view_count ? `${num(v.view_count)} views` : null,
+                v.published_at ? <span title={v.published_at.slice(0, 10)}>{ago(v.published_at)}</span> : null,
+                d.sources.length ? `from ${d.sources.map((s) => (s === 'sub' ? 'subscriptions' : s === 'WL' ? 'Watch Later' : s)).join(', ')}` : null,
+                v.watched_at ? `✓ watched ${v.watched_at.slice(0, 10)}` : null,
+                hidden ? 'hidden' : null,
+              ]}</Dots>
+            </div>
+            <div className="owner">
+              {v.channel_id ? (
+                <Link className="chan" to={`/channel/${encodeURIComponent(v.channel_id)}`} title="Channel page">
+                  <Avatar src={d.channel_thumb} name={v.channel_title} /><b>{v.channel_title}</b>
+                </Link>
+              ) : <span className="chan"><Avatar src={d.channel_thumb} name={v.channel_title} /><b>{v.channel_title}</b></span>}
+              {v.channel_id && (
+                <label className="small muted rate-l">Channel
+                  <RatingSelect channelId={v.channel_id} rating={d.channel_rating} onSaved={refresh}
+                    title="Channel rating 0-10 (applies to all videos from this channel)" />
+                </label>
+              )}
+            </div>
+            <div className="acts">
+              <button className="red icon" onClick={watch}><PlayIcon />Watch on YouTube</button>
+              <VideoRatingSelect videoId={v.id} rating={v.user_rating} onSaved={refresh} />
+              <button className={`ghost ${v.watched_at ? 'cur' : ''}`} onClick={() => update.mutate({ watched: !v.watched_at })}
+                title={v.watched_at ? 'Mark as not watched' : 'I watched this: it leaves the Feed'}>
+                {v.watched_at ? '✓ Watched' : 'Watched'}</button>
+              <button className={`ghost ${hidden ? 'cur' : ''}`} onClick={() => update.mutate({ status: hidden ? 'new' : 'hidden' })}
+                title={hidden ? 'Put it back in the Feed' : 'Not interested: it leaves the Feed'}>{hidden ? 'Unhide' : 'Hide'}</button>
+            </div>
           </div>
-          {v.channel_id && (
-            <RatingSelect channelId={v.channel_id} rating={d.channel_rating} onSaved={refresh}
-              title="Channel rating 0-10 (applies to all videos from this channel)" />
-          )}
-          <span className="spacer" />
-          <button className="primary" disabled={summarizing} onClick={() => void summarize()}>
-            {summarizing ? 'Summarizing…' : d.summary ? 'Re-summarize' : 'Summarize'}
-          </button>
-          <span className="seg" title="Verdict">
-            {(['watch', 'summary', 'skip'] as const).map((x) => (
-              <button key={x} className={v.verdict === x ? 'primary' : ''} onClick={() => update.mutate({ verdict: x })}>{x}</button>
-            ))}
-          </span>
-          <button onClick={() => void retriage()} title="Run the triage model again for this video">Re-triage</button>
-          <button className={v.watched_at ? 'primary' : ''} onClick={() => update.mutate({ watched: !v.watched_at })}
-            title="I watched this (just a flag, changes nothing else)">{v.watched_at ? '✓ Watched' : 'Mark watched'}</button>
-          <span className="seg" title="Status">
-            {(['saved', 'done', 'hidden', 'new'] as const).map((s) => (
-              <button key={s} className={v.status === s ? 'primary' : ''} onClick={() => update.mutate({ status: s })}>{s}</button>
-            ))}
-          </span>
-        </div>
-        <div className="descbox">
-          <div className="top">
+        </section>
+
+        <section className="card triage">
+          <div className="row">
+            <strong>AI verdict</strong>
             <VerdictBadge v={v.verdict} />
-            <Score s={v.score} />
-            {!!v.view_count && <span>{num(v.view_count)} views</span>}
-            {v.published_at && <span title={v.published_at.slice(0, 10)}>{ago(v.published_at)}</span>}
-            {v.watched_at && <span className="badge">✓ watched {v.watched_at.slice(0, 10)}</span>}
+            <Score s={v.score} title="triage score" />
+            {!v.verdict && <span className="muted small">not triaged yet</span>}
+            <span className="spacer" />
+            <span className="seg" title="Set the verdict yourself">
+              {(['watch', 'summary', 'skip'] as const).map((x) => (
+                <button key={x} className={v.verdict === x ? 'primary' : ''} onClick={() => update.mutate({ verdict: x })}>{x}</button>
+              ))}
+            </span>
+            <button className="ghost" onClick={() => void retriage()} title="Run the triage model again for this video">Re-triage</button>
           </div>
           {v.reason && <p>{v.reason} <span className="muted small">— {v.triaged_by}</span></p>}
-          <details style={{ marginTop: 6 }}>
-            <summary className="small">Full description</summary>
-            <pre className="desc">{v.description}</pre>
-          </details>
-        </div>
-        <div className="card">
+        </section>
+
+        <section className="card">
+          <strong>My comment</strong>
+          <CommentBox key={v.id} url={`/api/video/${encodeURIComponent(v.id)}`} field="notes" initial={v.notes ?? ''}
+            placeholder="What you think of this video. Kept for later AI evaluation." />
+        </section>
+
+        <section className="card">
+          <div className="row">
+            <strong>Summary</strong>
+            <span className="spacer" />
+            <button className={d.summary ? 'ghost' : 'primary'} disabled={summarizing} onClick={() => void summarize()}>
+              {summarizing ? 'Summarizing…' : d.summary ? 'Re-summarize' : 'Summarize'}
+            </button>
+          </div>
           {d.summary ? (
             <>
               <div className="md" dangerouslySetInnerHTML={{ __html: d.summary.html }} />
               <p className="muted small">Summary by {d.summary.model} · {localtime(d.summary.created_at)}</p>
             </>
           ) : (
-            <p className="muted">No summary yet. "Summarize" fetches the transcript and writes one (one LLM call).</p>
+            <p className="muted small">No summary yet. "Summarize" fetches the transcript and writes one (one LLM call).</p>
           )}
-        </div>
-        <div className="card">
+        </section>
+
+        <section className="card">
+          <details>
+            <summary>Description</summary>
+            <pre className="desc">{v.description}</pre>
+          </details>
+        </section>
+        <section className="card">
           <Transcript id={v.id} label={t ? `(${t.language ?? ''}${t.is_generated ? ', auto' : ''}${t.error ? ` — ${t.error}` : ''})` : ''} />
-        </div>
+        </section>
       </div>
       <div className="side">
         {d.chapters.length > 0 && (
@@ -177,10 +212,6 @@ function VideoView({ d }: { d: VideoDetail }) {
             <div key={i} className="comment"><span className="muted small">{c.author} · {c.likes} 👍</span>{'\n'}{c.text}</div>
           )) : <p className="muted small">None loaded (needs YOUTUBE_API_KEY, or comments are off).</p>}
         </div>
-        <div className="card">
-          <strong>Notes</strong>
-          <Notes id={v.id} initial={v.notes ?? ''} />
-        </div>
       </div>
     </div>
   );
@@ -198,21 +229,5 @@ function Transcript({ id, label }: { id: string; label: string }) {
       <summary>Transcript {label}</summary>
       <div id="transcript" className="muted">{text ?? 'loading…'}</div>
     </details>
-  );
-}
-
-/** Saved when the field loses focus (like before), with a quiet confirmation. */
-function Notes({ id, initial }: { id: string; initial: string }) {
-  const [value, setValue] = useState(initial);
-  const [saved, setSaved] = useState(initial);
-  const save = useAction((notes: string) => post(`/api/video/${encodeURIComponent(id)}`, { notes }), {
-    onSuccess: (_r, notes) => {
-      setSaved(notes);
-      toast('Notes saved', { type: 'success', ms: 2000 });
-    },
-  });
-  return (
-    <textarea rows={4} value={value} onChange={(e) => setValue(e.target.value)}
-      onBlur={() => value !== saved && save.mutate(value)} />
   );
 }

@@ -95,7 +95,7 @@ Every LLM capability is listed in [`yttriage/tools.py`](yttriage/tools.py), used
 MCP server:
 
 - **Can:** search and read the local library (metadata, comments, summaries), fetch a transcript of one video
-  (through the core), store verdicts/summaries/outputs, mark videos as saved/done/hidden locally.
+  (through the core), store verdicts/summaries/outputs, hide videos or put them back in the Feed locally (never rate or comment: only the user does).
   Propose Watch Later changes (`propose_changes`): they only land in the local pending list for you to approve.
 - **Cannot:** see cookies or API keys, open a browser, browse the web, call YouTube APIs, approve a change, or change
   anything on your YouTube account. The app itself changes YouTube only for changes you approve on the Watch Later

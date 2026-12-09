@@ -1,0 +1,66 @@
+/* video cards (Feed, channel page) — scoped to .vlist (native CSS nesting) */
+.vlist {
+  .vid { display:flex; gap:16px; padding:8px; margin:0 -8px 8px; border-radius:var(--r); }
+  .vid:hover { background:color-mix(in srgb, var(--raised) 55%, transparent); }
+  .vid.sel { box-shadow:inset 3px 0 0 var(--accent); background:color-mix(in srgb, var(--raised) 55%, transparent); }
+  .vid.dim { opacity:.45; }
+  .vid.leaving { transition:opacity .2s, max-height .25s .15s, padding .25s .15s, margin .25s .15s; overflow:hidden; opacity:0;
+                 max-height:0 !important; padding-top:0; padding-bottom:0; margin-bottom:0; }
+  .src { color:var(--muted); text-decoration:none; white-space:nowrap; }
+  .src:hover { color:var(--fg); }
+  .src svg { width:13px; height:13px; vertical-align:-2px; margin-right:3px; fill:none; stroke:currentColor; stroke-width:2;
+             stroke-linecap:round; stroke-linejoin:round; }
+  .thumb { position:relative; width:300px; aspect-ratio:16/9; flex:none; border-radius:var(--r); overflow:hidden;
+           background:var(--raised); display:none; }
+  body.thumbs & .thumb { display:block; }
+  .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+  .thumb .len { position:absolute; right:6px; bottom:9px; background:rgba(0,0,0,.8); color:#fff; font-size:12px; font-weight:500;
+                padding:1px 4px; border-radius:4px; }
+  .thumb .bar-s { position:absolute; left:0; right:0; bottom:0; height:4px; background:var(--brand); }
+  .thumb .w { position:absolute; left:6px; top:6px; background:rgba(0,0,0,.8); color:#fff; font-size:11px; font-weight:600;
+              padding:1px 6px; border-radius:4px; letter-spacing:.3px; }
+  .vid .body { flex:1; min-width:0; padding-top:2px; }
+  .vid h3 { margin:0 0 4px; font-size:17px; font-weight:500; line-height:1.35;
+            display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .vid h3 a { color:var(--fg); text-decoration:none; }
+  .meta { color:var(--muted); font-size:12.5px; }
+  .meta .sep::before { content:"•"; margin:0 5px; }
+  .chan { display:flex; align-items:center; gap:8px; margin:10px 0 8px; color:var(--muted); font-size:12.5px; }
+  .chan-link { display:inline-flex; align-items:center; gap:8px; color:inherit; text-decoration:none; }
+  .chan-link:hover { color:var(--fg); }
+  .chan .av { width:24px; height:24px; border-radius:50%; object-fit:cover; flex:none; display:grid; place-items:center;
+              font-size:11px; font-weight:600; color:#fff; }
+  .tags { display:inline-flex; flex-wrap:wrap; gap:4px; margin-left:4px; } .tags .badge { font-weight:400; color:var(--muted); }
+  .why { font-size:12.5px; color:var(--muted); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  body.thumbs & .len-meta { display:none; }
+  .actions { margin-top:10px; display:flex; flex-wrap:wrap; gap:6px; align-items:center;
+             --ol:color-mix(in srgb, var(--fg) 20%, transparent); }
+  .actions button, .actions a.btn, .actions select { font-size:12.5px; }
+  .actions button.ghost { background:transparent; border:1px solid var(--ol); color:var(--muted); padding:4px 12px; }
+  .actions button.ghost:hover { background:var(--raised); color:var(--fg); }
+  .actions button.ghost.cur { background:color-mix(in srgb, var(--accent) 16%, transparent);
+                              border-color:color-mix(in srgb, var(--accent) 55%, transparent); color:var(--fg); }
+  .actions a.btn { padding:5px 12px; }
+  .actions a.btn.watch-btn { background:var(--brand); color:var(--brand-ink); }
+  .actions a.btn.watch-btn:hover { background:#c81e23; }
+  @media (max-width: 900px) { .thumb { width:200px; } .vid h3 { font-size:15px; } }
+  @media (max-width: 600px) { .vid { flex-direction:column; } .thumb { width:100%; } }
+}
+
+/* video rating select: a pill like the buttons next to it */
+select.vrate { border-radius:var(--pill); padding:4px 10px; border:1px solid color-mix(in srgb, var(--fg) 20%, transparent);
+               background:transparent; color:var(--fg); cursor:pointer; }
+select.vrate.unrated { color:var(--muted); }
+select.vrate option { color:var(--fg); background:var(--bg); }
+
+/* "Keyboard shortcuts" button and its list */
+.kbd-help { position:relative; display:inline-flex; }
+.kbd-help button { font-size:12.5px; color:var(--muted); }
+.kbd-help button.cur { color:var(--fg); background:var(--raised); }
+.kbd-help button svg.i { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.kbd-pop { position:absolute; right:0; top:calc(100% + 6px); z-index:20; display:flex; flex-direction:column; gap:6px;
+           background:var(--bg); border:1px solid var(--line); border-radius:var(--r); padding:10px 14px; font-size:12.5px;
+           white-space:nowrap; box-shadow:0 6px 24px rgba(0,0,0,.25); }
+.kbd-pop kbd { margin-right:6px; }
+
+textarea.comment-box { resize:vertical; min-height:64px; font-size:13.5px; }

@@ -1,7 +1,7 @@
 // Response shapes of the FastAPI JSON API (yttriage/api/).
 
 export type Verdict = 'watch' | 'summary' | 'skip';
-export type Status = 'new' | 'saved' | 'done' | 'hidden';
+export type Status = 'new' | 'hidden';
 export type JobState = 'running' | 'done' | 'error' | 'warning';
 
 export interface Job {
@@ -21,7 +21,7 @@ export interface AppState {
   jobs: Job[];
   ai_on: boolean;
   ai_forced: boolean;
-  counts: { verdicts: Partial<Record<Verdict | 'untriaged', number>>; saved: number };
+  counts: { verdicts: Partial<Record<Verdict | 'untriaged', number>> };
 }
 
 export interface Source {
@@ -42,7 +42,7 @@ export interface VideoRow {
   reason: string | null;
   topics: string[];
   status: Status;
-  user_verdict: 'up' | 'down' | null;
+  user_rating: number | null;
   watched_at: string | null;
   has_summary: boolean;
   channel_thumb: string;
@@ -74,6 +74,7 @@ export interface VideoDetail {
   };
   channel_thumb: string;
   channel_rating: number | null;
+  channel_note: string;
   links: Link[];
   chapters: { ts: string; title: string }[];
   comments: { author: string; likes: number; text: string }[];
@@ -90,10 +91,31 @@ export interface ChannelRow {
   last_polled: string | null;
   last_error: string | null;
   rating: number | null;
+  note: string | null;
   n: number;
   n_watch: number;
   n_summary: number;
   n_skip: number;
+  n_wl: number;
+}
+
+export interface ChannelDetail {
+  id: string;
+  followed: boolean;
+  title: string;
+  thumb: string;
+  origin: string | null;
+  last_polled: string | null;
+  last_error: string | null;
+  rating: number | null;
+  note: string;
+  n: number;
+  n_watched: number;
+  n_watch: number;
+  n_summary: number;
+  n_skip: number;
+  n_rated: number;
+  avg_rating: number | null;
   n_wl: number;
 }
 

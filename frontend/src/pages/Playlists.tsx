@@ -68,7 +68,7 @@ function PlaylistsView({ d }: { d: PlaylistsData }) {
 
 function PlaylistCard({ p }: { p: PlaylistRow }) {
   const [thumbs] = useThumbs();
-  const href = `/?verdict=all&status=all&source=${encodeURIComponent(p.id)}&order=position`;
+  const href = `/?verdict=all&show=all&source=${encodeURIComponent(p.id)}&order=position`;
   const triage = async () => {
     const n = p.untriaged;
     if (!(await confirm({

@@ -48,10 +48,10 @@ def triage_now(body: dict = Body(default={})):
 
 @router.post("/retriage")
 def retriage(body: dict = Body(default={})):
-    """Clear model verdicts (not your feedback or manual ones) on unwatched videos so they get re-triaged."""
+    """Clear model verdicts (not manual ones) on open videos so they get re-triaged."""
     with conn() as c:
-        n = c.execute("""UPDATE videos SET verdict=NULL WHERE status='new' AND triaged_by NOT IN ('user')
-                         AND user_verdict IS NULL""").rowcount
+        n = c.execute("""UPDATE videos SET verdict=NULL WHERE status='new' AND watched_at IS NULL
+                         AND triaged_by NOT IN ('user')""").rowcount
         c.commit()
     started = runner.start("triage", "Triage", runner.triage_job, None, None) if body.get("start") else False
     return {"cleared": n, "started": started}

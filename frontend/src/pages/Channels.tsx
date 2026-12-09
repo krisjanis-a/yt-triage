@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 
 import { post, upload } from '../api/client';
 import { keys, queryClient, useAction, useChannels } from '../api/queries';
@@ -211,11 +211,13 @@ function ChannelItem({ c }: { c: ChannelRow }) {
   };
   if (removed) return null;
   const yt = `https://www.youtube.com/channel/${c.id}`;
+  const page = `/channel/${encodeURIComponent(c.id)}`;
   return (
     <div className={`ch ${muted ? 'muted-ch' : ''}`}>
-      <a href={yt} target="_blank" rel="noopener" tabIndex={-1}><Avatar src={c.thumb} name={c.title} /></a>
+      <Link to={page} tabIndex={-1}><Avatar src={c.thumb} name={c.title} /></Link>
       <div className="info">
-        <a className="name" href={yt} target="_blank" rel="noopener">{c.title || c.id}</a>
+        <Link className="name" to={page}>{c.title || c.id}</Link>
+        <a className="yt" href={yt} target="_blank" rel="noopener" title="Open on YouTube">YouTube ↗</a>
         <div className="stats">
           <span>{c.n} in library</span>
           {!!c.n_wl && <><span className="sep" />{c.n_wl} in Watch Later</>}
@@ -231,6 +233,7 @@ function ChannelItem({ c }: { c: ChannelRow }) {
             <i style={{ width: `${(100 * c.n_skip) / tot}%`, background: 'var(--skip)' }} />
           </div>
         )}
+        {c.note && <div className="note small" title={c.note}>“{c.note}”</div>}
         {c.last_error && <div className="err">{c.last_error.slice(0, 120)}</div>}
       </div>
       <div className="ctrl">

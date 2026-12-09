@@ -6,6 +6,7 @@ import { createBrowserRouter, RouterProvider } from 'react-router';
 import { queryClient } from './api/queries';
 import { Layout } from './components/Layout';
 import { AppPage, AppsPage, OutputPage, OutputsPage } from './pages/Apps';
+import { ChannelPage } from './pages/Channel';
 import { ChannelsPage } from './pages/Channels';
 import { ChatPage } from './pages/Chat';
 import { CuratePage } from './pages/Curate';
@@ -23,6 +24,7 @@ const router = createBrowserRouter([
       { index: true, Component: InboxPage },
       { path: 'video/:id', Component: VideoPage },
       { path: 'channels', Component: ChannelsPage },
+      { path: 'channel/:id', Component: ChannelPage },
       { path: 'playlists', Component: PlaylistsPage },
       { path: 'history', Component: HistoryPage },
       { path: 'apps', Component: AppsPage },

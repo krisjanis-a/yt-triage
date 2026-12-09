@@ -8,18 +8,64 @@ import { toast } from '../lib/toast';
 
 const OPTIONS = Array.from({ length: 11 }, (_, i) => 10 - i);
 
-/** <option>s for a 0-10 channel rating; '' = unrated. */
-export function RatingOptions() {
+/** <option>s for a 0-10 rating; '' = unrated. Channel ratings 0 and 10 are rules, so they say so. */
+export function RatingOptions({ kind = 'channel' }: { kind?: 'channel' | 'video' }) {
   return (
     <>
-      <option value="">Unrated</option>
+      <option value="">{kind === 'video' ? 'Rate' : 'Unrated'}</option>
       {OPTIONS.map((n) => (
         <option key={n} value={n}>
           {n}
-          {n === 10 ? ' · always watch' : n === 0 ? ' · mute' : ''}
+          {kind === 'channel' && (n === 10 ? ' · always watch' : n === 0 ? ' · mute' : '')}
         </option>
       ))}
+      {kind === 'video' && <option value="">Clear rating</option>}
     </>
+  );
+}
+
+/** Your 0-10 rating of one video, saved on change (no prompt; it does not re-triage anything). */
+export function VideoRatingSelect({
+  videoId,
+  rating,
+  onSaved,
+}: {
+  videoId: string;
+  rating: number | null;
+  onSaved?: (rating: number | null) => void;
+}) {
+  const stored = rating === null ? '' : String(rating);
+  const [value, setValue] = useState(stored);
+  const [saved, setSaved] = useState(stored);
+  const [flash, setFlash] = useState(0);
+  if (stored !== saved) {  // the server value changed (refetch): show it
+    setSaved(stored);
+    setValue(stored);
+  }
+  const change = async (next: string) => {
+    setValue(next);
+    try {
+      await post(`/api/video/${encodeURIComponent(videoId)}`, { user_rating: next });
+    } catch (e) {
+      toast((e as Error).message, { type: 'error', title: 'Rating not saved' });
+      setValue(saved);
+      return;
+    }
+    setFlash((n) => n + 1);
+    onSaved?.(next === '' ? null : Number(next));
+  };
+  return (
+    <select
+      key={flash}
+      className={`vrate ${value === '' ? 'unrated' : ''} ${flash ? 'saved' : ''}`}
+      value={value}
+      title="Your rating of this video, 0-10"
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => void change(e.target.value)}
+    >
+      {value !== '' && <option value={value} hidden>★ {value}</option>}
+      <RatingOptions kind="video" />
+    </select>
   );
 }
 

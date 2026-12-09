@@ -24,16 +24,20 @@ def _row(r) -> dict[str, Any]:
         d.update(verdict=r["verdict"], score=r["score"], reason=r["reason"], topics=json.loads(r["topics"] or "[]"))
     if r["status"] != "new":
         d["status"] = r["status"]
-    if r["user_verdict"]:
-        d["user_feedback"] = r["user_verdict"]
+    if r["watched_at"]:
+        d["watched"] = r["watched_at"][:10]
+    if r["user_rating"] is not None:
+        d["user_rating"] = r["user_rating"]
     return d
 
 
 def _filters(verdict="", source="", status="open", channel="", untriaged_only=False, min_score=None,
              has_summary=None) -> tuple[list[str], list]:
     where, args = [], []
-    if status == "open":  # default: what's still in the inbox (new + saved)
-        where.append("v.status IN ('new','saved')")
+    if status == "open":  # default: what's still in the Feed (not watched, not hidden)
+        where.append(db.OPEN_SQL)
+    elif status == "watched":
+        where.append("v.watched_at IS NOT NULL")
     elif status and status != "all":
         where.append("v.status = ?")
         args.append(status)
@@ -139,13 +143,15 @@ def get_video(conn, video_id: str) -> dict:
     d["sources"] = db.sources_of(conn, video_id)
     if v["channel_id"] and (rating := db.channel_rating(conn, v["channel_id"])) is not None:
         d["channel_rating"] = rating
+    if v["channel_id"] and (cnote := db.channel_note(conn, v["channel_id"])):
+        d["user_channel_comment"] = cnote
     d.update(linkmod.extract(v["description"] or ""))
     d["top_comments"] = [{"likes": c["likes"], "text": c["text"]} for c in db.comments_of(conn, video_id, 15)]
     s = db.summary_of(conn, video_id)
     if s:
         d["summary"] = s["markdown"]
     if v["notes"]:
-        d["notes"] = v["notes"]
+        d["user_comment"] = v["notes"]
     return d
 
 
@@ -170,18 +176,22 @@ def get_profile(conn) -> dict:
     return {"profile": db.profile(conn)}
 
 
-RATINGS_NOTE = ("The user's own 0-10 channel ratings. 0 = auto-skip and 10 = auto-watch (decided by rule); 1-9 = their "
-                "trust in the channel's quality, to weigh when triaging (the video itself still decides). Channels not "
-                "listed are unrated. Read-only: only the user changes ratings, in the app.")
+RATINGS_NOTE = ("The user's own 0-10 channel ratings and comments. 0 = auto-skip and 10 = auto-watch (decided by rule); "
+                "1-9 = their trust in the channel's quality, to weigh when triaging (the video itself still decides). "
+                "rating null = unrated; channels not listed are unrated with no comment. Read-only: only the user "
+                "changes ratings and comments, in the app.")
 
 
 def get_channel_ratings(conn) -> dict:
-    rows = conn.execute("""SELECT cr.channel_id, cr.rating,
+    rows = conn.execute("""SELECT k.channel_id, cr.rating, cn.note AS comment,
                                   coalesce(nullif(ch.title, ''), (SELECT v.channel_title FROM videos v
-                                           WHERE v.channel_id=cr.channel_id AND v.channel_title<>'' LIMIT 1), '') AS channel
-                           FROM channel_ratings cr LEFT JOIN channels ch ON ch.id=cr.channel_id
-                           ORDER BY cr.rating DESC, channel COLLATE NOCASE""").fetchall()
-    return {"ratings": [dict(r) for r in rows], "note": RATINGS_NOTE}
+                                           WHERE v.channel_id=k.channel_id AND v.channel_title<>'' LIMIT 1), '') AS channel
+                           FROM (SELECT channel_id FROM channel_ratings UNION SELECT channel_id FROM channel_notes) k
+                           LEFT JOIN channel_ratings cr ON cr.channel_id=k.channel_id
+                           LEFT JOIN channel_notes cn ON cn.channel_id=k.channel_id
+                           LEFT JOIN channels ch ON ch.id=k.channel_id
+                           ORDER BY cr.rating IS NULL, cr.rating DESC, channel COLLATE NOCASE""").fetchall()
+    return {"ratings": [{k: v for k, v in dict(r).items() if v is not None} for r in rows], "note": RATINGS_NOTE}
 
 
 def set_triage(conn, items: list[dict]) -> dict:
@@ -240,7 +250,7 @@ def list_pending_changes(conn) -> dict:
 
 CHAT_TOOLS = [
     {"name": "search_videos", "description": "Search the local video library (compact rows, no descriptions). "
-     "source: 'sub' (subscriptions), 'WL' (Watch Later) or a playlist id. status: open (default: new + saved)|new|saved|done|hidden|all.",
+     "source: 'sub' (subscriptions), 'WL' (Watch Later) or a playlist id. status: open (default: not watched, not hidden)|watched|hidden|all.",
      "input_schema": {"type": "object", "properties": {
          "query": {"type": "string"}, "verdict": {"type": "string", "enum": ["", *db.VERDICTS]},
          "source": {"type": "string"}, "status": {"type": "string"}, "channel": {"type": "string"},
@@ -275,7 +285,7 @@ CHAT_TOOLS = [
      "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
     {"name": "get_profile", "description": "The user's interest profile used for triage.",
      "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
-    {"name": "get_channel_ratings", "description": "The user's own 0-10 channel ratings (read-only; unlisted = unrated).",
+    {"name": "get_channel_ratings", "description": "The user's own 0-10 channel ratings and channel comments (read-only; unlisted = unrated).",
      "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
     {"name": "propose_changes", "description": "Propose changes to the user's Watch Later for them to review "
      "and approve in the app: remove (from Watch Later), move (to target_playlist, then out of Watch Later) or copy "

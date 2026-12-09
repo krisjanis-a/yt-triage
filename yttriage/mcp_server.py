@@ -40,7 +40,7 @@ def search_videos(
     query: Annotated[str, Field(description="words that must all appear in title/description/channel/topics")] = "",
     verdict: Annotated[str, Field(description="watch | summary | skip | empty = any")] = "",
     source: Annotated[str, Field(description="sub = subscriptions, WL = Watch Later, or a playlist id")] = "",
-    status: Annotated[str, Field(description="open = new + saved (the default view) | new | saved | done | hidden | all")] = "open",
+    status: Annotated[str, Field(description="open = not watched and not hidden (the default view) | watched | hidden | all")] = "open",
     channel: str = "",
     untriaged_only: bool = False,
     min_score: int | None = None,
@@ -57,7 +57,7 @@ def semantic_search(
     query: Annotated[str, Field(description="what the videos should be about, in plain words")],
     verdict: Annotated[str, Field(description="watch | summary | skip | empty = any")] = "",
     source: Annotated[str, Field(description="sub = subscriptions, WL = Watch Later, or a playlist id")] = "",
-    status: Annotated[str, Field(description="open = new + saved (the default view) | new | saved | done | hidden | all")] = "open",
+    status: Annotated[str, Field(description="open = not watched and not hidden (the default view) | watched | hidden | all")] = "open",
     channel: str = "",
     min_score: int | None = None,
     limit: Annotated[int, Field(ge=1, le=100)] = 20,
@@ -75,7 +75,7 @@ def search_transcripts(
     video_id: Annotated[str, Field(description="search inside this one video only")] = "",
     verdict: Annotated[str, Field(description="watch | summary | skip | empty = any")] = "",
     source: Annotated[str, Field(description="sub = subscriptions, WL = Watch Later, or a playlist id")] = "",
-    status: Annotated[str, Field(description="open | new | saved | done | hidden | all")] = "all",
+    status: Annotated[str, Field(description="open | watched | hidden | all")] = "all",
     limit: Annotated[int, Field(ge=1, le=30)] = 8,
     mode: Annotated[str, Field(description="hybrid = meaning + exact words (default) | vector = meaning only | keyword = exact words only")] = "hybrid",
 ) -> dict[str, Any]:
@@ -117,7 +117,7 @@ def set_triage(items: Annotated[list[dict[str, Any]], Field(
 
 
 @server.tool()
-def set_status(video_ids: list[str], status: Annotated[str, Field(description="new | saved | done | hidden")]) -> dict[str, Any]:
+def set_status(video_ids: list[str], status: Annotated[str, Field(description="new = back in the Feed | hidden = not interested")]) -> dict[str, Any]:
     """Mark videos in the local library (does not touch YouTube)."""
     return tools.set_status(_conn(), video_ids, status)
 
