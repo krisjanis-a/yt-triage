@@ -56,7 +56,12 @@
   &.grid3 .vid h3 { font-size:15px; }
   &.grid5 .vid h3 { font-size:13.5px; }
   &.grid3 .chan, &.grid5 .chan { margin:6px 0; }
-  &.grid3 .tags, &.grid5 .tags, &.grid5 .why, &.grid5 .chan { display:none; }
+  &.grid3 .tags, &.grid5 .tags, &.grid5 .why { display:none; }
+  /* grid5: compact one-line channel (small avatar, name truncated) */
+  &.grid5 .chan { margin:4px 0; gap:6px; font-size:11.5px; min-width:0; }
+  &.grid5 .chan-link { gap:6px; min-width:0; }
+  &.grid5 .chan .av { width:18px; height:18px; font-size:9px; }
+  &.grid5 .chan span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   &.grid5 .meta { font-size:11.5px; }
   &.grid3 .actions, &.grid5 .actions { gap:4px; margin-top:6px; }
   &.grid5 .actions button, &.grid5 .actions a.btn, &.grid5 .actions select { font-size:11.5px; padding:3px 8px; }
