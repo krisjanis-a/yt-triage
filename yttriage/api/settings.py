@@ -1,15 +1,11 @@
-"""Settings: the interest profile, configuration status and recent runs; the library chat."""
-import logging
-
+"""Settings: the interest profile, configuration status and recent runs."""
 from fastapi import APIRouter, Body
 
-from .. import chat as chat_mod
 from .. import db
 from ..config import cookies_path, load_config, youtube_api_key
-from .deps import conn, render_md, rows
+from .deps import conn, rows
 
 router = APIRouter(tags=["settings"])
-log = logging.getLogger(__name__)
 
 
 @router.get("/settings")
@@ -31,14 +27,3 @@ def save_profile(body: dict = Body(...)):
         db.set_setting(c, "profile", body["profile"])
     return {"ok": True}
 
-
-@router.post("/chat")
-def chat(body: dict = Body(...)):
-    with conn() as c:
-        try:
-            out = chat_mod.run(c, load_config(), body.get("messages", []))
-        except Exception as e:  # noqa: BLE001
-            log.exception("chat failed")
-            out = {"reply": f"Error: {e}", "tool_calls": []}
-    out["html"] = render_md(out["reply"])
-    return out

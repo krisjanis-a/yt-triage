@@ -201,6 +201,21 @@ CREATE TABLE IF NOT EXISTS not_duplicates (  -- same-title pairs you marked as d
     created_at TEXT NOT NULL,
     PRIMARY KEY (a, b)
 );
+CREATE TABLE IF NOT EXISTS chat_sessions (  -- library chat conversations (Chat page)
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY,
+    session_id INTEGER NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,                   -- user | assistant
+    content TEXT NOT NULL,
+    tools TEXT NOT NULL DEFAULT '[]',     -- [{"name", "input"}] the assistant called for this reply
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_messages_session ON chat_messages (session_id, id);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

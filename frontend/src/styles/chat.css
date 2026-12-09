@@ -1,9 +1,21 @@
 /* chat page — scoped to .p-chat (native CSS nesting) */
 .p-chat {
+  display:grid; grid-template-columns:minmax(0, 1fr) 220px; gap:12px; align-items:start;
+  .sessions { order:2; position:sticky; top:72px; display:flex; flex-direction:column; gap:2px; max-height:calc(100vh - 120px); overflow:auto; }
+  .sessions a { display:flex; align-items:center; gap:6px; padding:6px 8px; border-radius:6px; color:var(--fg); text-decoration:none; font-size:13px; }
+  .sessions a .t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sessions a:hover { background:var(--hover); }
+  .sessions a.on { background:var(--raised); font-weight:600; }
+  .sessions a.new { color:var(--accent); margin-bottom:4px; }
+  .spin { display:inline-block; flex:none; }
+  .head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
   #log { min-height:300px; }
   .msg { margin-bottom:10px; }
   .msg.user { text-align:right; }
   .msg.user .bubble { background:var(--badge); display:inline-block; padding:6px 10px; border-radius:8px; white-space:pre-wrap; text-align:left; }
   .tools { font-size:12px; color:var(--muted); }
+  .tools summary { cursor:pointer; }
+  ul.tools, .tools ul { margin:4px 0 0; padding-left:18px; }
   form.ask { display:flex; gap:8px; } form.ask textarea { flex:1; }
+  @media (max-width:800px) { grid-template-columns:1fr; .sessions { order:0; position:static; } }
 }

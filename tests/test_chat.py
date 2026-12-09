@@ -1,0 +1,106 @@
+"""Stored chat sessions: messages persist and the reply runs in the background with live tool progress."""
+import threading
+
+import pytest
+from fastapi.testclient import TestClient
+
+from yttriage import chat, db, runner
+from yttriage.web import app
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    path = tmp_path / "t.db"
+    db.connect(path).close()
+    monkeypatch.setattr(runner, "conn", lambda: db.connect(path))
+    monkeypatch.setattr(chat, "load_config", lambda: {})
+    return TestClient(app)
+
+
+def test_chat_persists_and_reports_progress(client, monkeypatch):
+    release, called, seen = threading.Event(), threading.Event(), []
+
+    def fake_run(conn, cfg, history, on_tool=None, on_text=None):
+        seen.append([m["content"] for m in history])
+        on_tool("search_library", {"query": "synths"})
+        on_text("**partial")
+        called.set()
+        release.wait(5)
+        return {"reply": "**done**", "tool_calls": [{"name": "search_library", "input": {"query": "synths"}}]}
+
+    monkeypatch.setattr(chat, "run", fake_run)
+    sid = client.post("/api/chats", json={"text": "find synth videos"}).json()["id"]
+    assert called.wait(5)
+
+    live = client.get(f"/api/chats/{sid}").json()  # reply still running: progress visible, user message stored
+    assert live["running"]["tools"][0]["name"] == "search_library"
+    assert [m["role"] for m in live["messages"]] == ["user"]
+    assert "partial" in live["running"]["html"]
+    assert client.post(f"/api/chats/{sid}/messages", json={"text": "again"}).status_code == 409
+    assert client.get("/api/chats").json()[0]["running"] is True
+
+    release.set()
+    for _ in range(100):
+        if sid not in chat.ACTIVE:
+            break
+        threading.Event().wait(0.02)
+    done = client.get(f"/api/chats/{sid}").json()
+    assert done["running"] is None
+    assert [m["role"] for m in done["messages"]] == ["user", "assistant"]
+    assert "<strong>done</strong>" in done["messages"][1]["html"]
+    assert done["messages"][1]["tools"][0]["input"] == {"query": "synths"}
+    assert done["title"] == "find synth videos"
+
+    client.post(f"/api/chats/{sid}/messages", json={"text": "more"})  # history is sent to the model on follow-ups
+    for _ in range(100):
+        if sid not in chat.ACTIVE:
+            break
+        threading.Event().wait(0.02)
+    assert seen[-1] == ["find synth videos", "**done**", "more"]
+
+    client.post(f"/api/chats/{sid}/delete")
+    assert client.get(f"/api/chats/{sid}").status_code == 404
+    assert client.get("/api/chats").json() == []
+
+
+class FakeStream:
+    """httpx.stream stand-in that serves canned server-sent-event lines."""
+    def __init__(self, lines, status=200):
+        self.lines, self.status_code = lines, status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def iter_lines(self):
+        return iter(self.lines)
+
+    def read(self):
+        return b"bad request"
+
+
+def test_openai_stream_assembles_text_and_tool_calls(monkeypatch):
+    import json
+
+    from yttriage import llm
+    chunks = [{"choices": [{"delta": {"content": "Let me "}}]}, {"choices": [{"delta": {"content": "look."}}]},
+              {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "search_videos",
+                                                                                          "arguments": '{"qu'}}]}}]},
+              {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": 'ery": "synth"}'}}]}}]},
+              {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}, {"choices": []}]
+    lines = ["", ": keep-alive"] + [f"data: {json.dumps(c)}" for c in chunks] + ["data: [DONE]"]
+    monkeypatch.setattr(llm.httpx, "stream", lambda *a, **k: FakeStream(lines))
+    monkeypatch.setattr(llm, "guard", lambda cfg: None)
+    p = llm.OpenAICompatProvider({}, "http://x/v1")
+    got = []
+    choice = p.complete_stream("m", [], got.append)
+    assert got == ["Let me ", "look."]
+    assert choice["message"]["content"] == "Let me look."
+    assert choice["message"]["tool_calls"] == [{"id": "c1", "type": "function",
+                                                "function": {"name": "search_videos", "arguments": '{"query": "synth"}'}}]
+
+    monkeypatch.setattr(llm.httpx, "stream", lambda *a, **k: FakeStream([], status=400))
+    with pytest.raises(llm.LLMError, match="400"):
+        p.complete_stream("m", [], got.append)

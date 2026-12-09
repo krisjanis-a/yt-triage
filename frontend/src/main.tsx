@@ -33,6 +33,7 @@ const router = createBrowserRouter([
       { path: 'outputs', Component: OutputsPage },
       { path: 'outputs/:id', Component: OutputPage },
       { path: 'chat', Component: ChatPage },
+      { path: 'chat/:id', Component: ChatPage },
       { path: 'settings', Component: SettingsPage },
       { path: '*', Component: NotFoundPage },
     ],

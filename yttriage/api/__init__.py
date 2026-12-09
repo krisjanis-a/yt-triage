@@ -1,8 +1,8 @@
 """JSON API for the React frontend (frontend/). One router per area; web.py mounts `router` under /api."""
 from fastapi import APIRouter
 
-from . import apps, channels, curate, history, playlists, settings, system, videos
+from . import apps, channels, chat, curate, history, playlists, settings, system, videos
 
 router = APIRouter(prefix="/api")
-for _m in (system, videos, channels, playlists, history, apps, curate, settings):
+for _m in (system, videos, channels, playlists, history, apps, curate, settings, chat):
     router.include_router(_m.router)

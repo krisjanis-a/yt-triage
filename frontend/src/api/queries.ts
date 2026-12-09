@@ -72,6 +72,8 @@ export const keys = {
   curatePending: ['curate', 'pending'] as const,
   curateDone: ['curate', 'done'] as const,
   settings: ['settings'] as const,
+  chats: ['chats'] as const,
+  chat: (id: number) => ['chat', id] as const,
 };
 
 export const useVideos = (f: VideoFilters) =>

@@ -90,6 +90,23 @@ class AnthropicProvider(Provider):
             raise LLMError(f"model declined the request ({getattr(resp.stop_details, 'category', None)})")
         return resp
 
+    def stream(self, model: str, on_text, **kw):
+        """Like create, but streams: on_text(delta) for each text piece; returns the final message.
+        A server-side fallback continues on the same stream, so text already passed on stays valid."""
+        guard(self.cfg)
+        if self.fallbacks and "haiku" not in model:
+            ctx = self.client.beta.messages.stream(model=model, betas=["server-side-fallback-2026-07-01"],
+                                                   fallbacks="default", **kw)
+        else:
+            ctx = self.client.messages.stream(model=model, **kw)
+        with ctx as s:
+            for text in s.text_stream:
+                on_text(text)
+            resp = s.get_final_message()
+        if resp.stop_reason == "refusal":
+            raise LLMError(f"model declined the request ({getattr(resp.stop_details, 'category', None)})")
+        return resp
+
     def _call(self, system, user, model, effort, max_tokens, fmt=None):
         output_config = {"effort": effort}
         if fmt:
@@ -145,6 +162,52 @@ class OpenAICompatProvider(Provider):
         if choice.get("finish_reason") == "length":
             raise LLMError("response hit the token limit")
         return choice
+
+    def complete_stream(self, model: str, messages: list[dict], on_text, max_tokens: int = 16000, **extra) -> dict:
+        """complete() with stream=True: on_text(delta) for each content piece; returns the same choices[0] shape,
+        tool calls assembled from their streamed fragments. No retry: a cut-off stream raises LLMError."""
+        guard(self.cfg)
+        body = {"model": model, self.token_param: max_tokens, "messages": messages, "stream": True, **extra}
+        content, refusal, finish, calls = [], [], None, {}
+        try:
+            with httpx.stream("POST", f"{self.base_url}/chat/completions", json=body, headers=self.headers,
+                              timeout=600) as r:
+                if r.status_code >= 400:
+                    raise LLMError(f"LLM endpoint error {r.status_code}: {r.read().decode(errors='replace')[:300]}")
+                for line in r.iter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    chunk = json.loads(data)
+                    if not chunk.get("choices"):
+                        continue
+                    ch = chunk["choices"][0]
+                    finish = ch.get("finish_reason") or finish
+                    delta = ch.get("delta") or {}
+                    if delta.get("content"):
+                        content.append(delta["content"])
+                        on_text(delta["content"])
+                    if delta.get("refusal"):
+                        refusal.append(delta["refusal"])
+                    for tc in delta.get("tool_calls") or []:
+                        cur = calls.setdefault(tc.get("index", 0),
+                                               {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+                        cur["id"] = tc.get("id") or cur["id"]
+                        fn = tc.get("function") or {}
+                        cur["function"]["name"] += fn.get("name") or ""
+                        cur["function"]["arguments"] += fn.get("arguments") or ""
+        except (httpx.HTTPError, KeyError, IndexError, ValueError) as e:
+            raise LLMError(f"LLM endpoint error: {e}") from e
+        if refusal:
+            raise LLMError(f"model declined the request: {''.join(refusal)[:200]}")
+        if finish == "length":
+            raise LLMError("response hit the token limit")
+        msg = {"role": "assistant", "content": "".join(content) or None}
+        if calls:
+            msg["tool_calls"] = [calls[i] for i in sorted(calls)]
+        return {"message": msg, "finish_reason": finish}
 
     def _call(self, system, user, model, max_tokens, response_format=None):
         extra = {"response_format": response_format} if response_format else {}

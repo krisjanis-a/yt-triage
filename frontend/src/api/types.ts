@@ -327,8 +327,30 @@ export interface SettingsData {
   runs: { kind: string; started: string; ok: number | null; error: string | null; detail: string | null }[];
 }
 
-export interface ChatReply {
-  reply: string;
+export interface ChatToolCall {
+  name: string;
+  input: Record<string, unknown>;
+}
+
+export interface ChatSession {
+  id: number;
+  title: string;
+  updated_at: string;
+  running: boolean;
+}
+
+export interface ChatMessage {
+  id: number;
+  role: 'user' | 'assistant';
+  content: string;
   html: string;
-  tool_calls: { name: string }[];
+  tools: ChatToolCall[];
+}
+
+export interface ChatDetail {
+  id: number;
+  title: string;
+  updated_at: string;
+  messages: ChatMessage[];
+  running: { elapsed: number; tools: ChatToolCall[]; html: string } | null;  // html: the reply streamed so far
 }
