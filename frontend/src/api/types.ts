@@ -319,6 +319,7 @@ export interface PendingChange {
 
 export interface SettingsData {
   profile: string;
+  profile_suggestions: number;
   has_api_key: boolean;
   has_cookies: boolean;
   cookies_file: string;
@@ -327,6 +328,27 @@ export interface SettingsData {
   auto_triage: boolean;
   runs: RunRow[];
   overview: SettingsOverview;
+}
+
+export type ProfileBucket = 'watch' | 'summary' | 'skip';
+
+/** An AI-proposed profile edit (Settings → Interest profile). Applied to the draft by the user, never automatically. */
+export interface ProfileSuggestion {
+  id: string;
+  kind: 'add' | 'move' | 'remove' | 'about' | 'question';
+  bucket: ProfileBucket | 'about' | '';
+  rule: string;
+  existing: string;
+  from?: ProfileBucket;
+  question: string;
+  options: { label: string; bucket: ProfileBucket | ''; rule: string }[];
+  why: string;
+}
+
+export interface ProfileSuggestions {
+  generated_at: string | null;
+  items: ProfileSuggestion[];
+  evidence: Record<string, number>;
 }
 
 export interface RunRow {

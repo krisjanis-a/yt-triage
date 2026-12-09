@@ -1,16 +1,12 @@
 // Settings: a read-only dashboard (stats, activity, job health) with one summary card per section.
 // Editing happens on dedicated pages: /settings/profile, /settings/usage, /settings/runs.
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
-import { post } from '../api/client';
-import { keys, useAction, useRuns, useSettings } from '../api/queries';
+import { useRuns, useSettings } from '../api/queries';
 import type { RunRow, SettingsData, SettingsOverview } from '../api/types';
 import { Async, useTitle } from '../components/ui';
-import { confirm } from '../lib/dialog';
 import { ago, localdate, localtime, num } from '../lib/format';
-import { kick } from '../lib/jobs';
-import { toast } from '../lib/toast';
 import '../styles/settings.css';
 
 const usd = (c: number) => (c === 0 ? '$0' : c < 0.01 ? `$${c.toFixed(4)}` : `$${c.toFixed(2)}`);
@@ -69,7 +65,7 @@ function Overview({ d }: { d: SettingsData }) {
 
       <h2 className="dash-h">Sections</h2>
       <div className="sect-grid">
-        <ProfileCard profile={d.profile} />
+        <ProfileCard profile={d.profile} suggestions={d.profile_suggestions} />
         <UsageCard o={o} llm={d.llm} />
         <ConnectionsCard d={d} />
         <RunsCard runs={d.runs} />
@@ -327,13 +323,16 @@ function SectCard({ title, to, cta, children }: { title: string; to?: string; ct
   );
 }
 
-function ProfileCard({ profile }: { profile: string }) {
+function ProfileCard({ profile, suggestions }: { profile: string; suggestions: number }) {
   const sections = outline(profile);
   const words = profile.trim() ? profile.trim().split(/\s+/).length : 0;
   const rules = sections.reduce((a, s) => a + s.items.length, 0);
   return (
     <SectCard title="Interest profile" to="/settings/profile" cta="Edit">
       <p className="muted small">What the triage AI reads before deciding watch, summary or skip.</p>
+      {suggestions > 0 && (
+        <Link to="/settings/profile" className="sugg-badge">{suggestions} AI suggestion{suggestions === 1 ? '' : 's'} to review →</Link>
+      )}
       <div className="mini-stats">
         <div><b>{sections.length}</b><span>sections</span></div>
         <div><b>{rules}</b><span>rules</span></div>
@@ -415,100 +414,6 @@ function RunsCard({ runs }: { runs: RunRow[] }) {
         ))}
       </ul>
     </SectCard>
-  );
-}
-
-// ───────────────────────── profile editor ─────────────────────────
-
-export function ProfilePage() {
-  useTitle('Interest profile');
-  const q = useSettings();
-  return <Async q={q}>{(d) => <ProfileEditor saved={d.profile} />}</Async>;
-}
-
-function ProfileEditor({ saved }: { saved: string }) {
-  const [profile, setProfile] = useState(saved);
-  const dirty = profile !== saved;
-  const save = useAction(() => post('/api/settings/profile', { profile }), {
-    onSuccess: () => toast('Profile saved', { type: 'success' }),
-    invalidate: [keys.settings],
-  });
-  const sections = useMemo(() => outline(profile), [profile]);
-
-  useEffect(() => {  // Ctrl/Cmd+S saves; warn before closing the tab with unsaved changes
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (dirty && !save.isPending) save.mutate(); }
-    };
-    const onUnload = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault(); };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('beforeunload', onUnload);
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('beforeunload', onUnload); };
-  }, [dirty, save]);
-
-  const retriage = async () => {
-    if (!(await confirm({ title: 'Re-triage all unwatched videos?', ok: 'Re-triage',
-      message: 'Clears AI verdicts on unwatched videos (your own stay) and triages them again. Costs about 1 LLM call per 15 videos.' }))) return;
-    try {
-      const r = await post<{ cleared: number; started: boolean }>('/api/retriage', { start: true });
-      kick();
-      toast(`Cleared ${r.cleared} verdicts; triage started.`, { type: 'success' });
-    } catch (e) {
-      toast((e as Error).message, { type: 'error' });
-    }
-  };
-
-  return (
-    <div className="p-settings">
-      <div className="crumb"><Link to="/settings">← Settings</Link></div>
-      <div className="page-h">
-        <h1>Interest profile</h1>
-        <span className="sub">The triage AI reads this for every batch of videos.</span>
-        <span className="spacer" />
-        <span className={`save-state small ${dirty ? 'warn' : 'muted'}`}>{dirty ? 'Unsaved changes' : 'Saved'}</span>
-        <button className="ghost" disabled={!dirty} onClick={() => setProfile(saved)}>Revert</button>
-        <button className="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
-          {save.isPending ? 'Saving…' : 'Save'}
-        </button>
-      </div>
-      <div className="editor-layout">
-        <textarea className="profile-ed" spellCheck={false} value={profile} onChange={(e) => setProfile(e.target.value)}
-          aria-label="Interest profile (Markdown)" />
-        <aside>
-          <section className="panel-card">
-            <header><h3>Outline</h3><span className="muted small">live</span></header>
-            {sections.length ? (
-              <ul className="outline">
-                {sections.map((s, i) => (
-                  <li key={i}>
-                    <span className={`sw t-${toneOf(s.title)}`} />
-                    <span className="o-t">{s.title}</span>
-                    <span className="o-n">{s.items.length}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : <p className="muted small">Add <code>## Watch</code>, <code>## Summary</code> and <code>## Skip</code> sections.</p>}
-          </section>
-          <section className="panel-card tips">
-            <header><h3>Tips</h3></header>
-            <ul className="small">
-              <li>Be concrete: name topics, formats and creators.</li>
-              <li><b>Watch</b>: where seeing it matters (visuals, tutorials, performances).</li>
-              <li><b>Summary</b>: ideas matter more than visuals (news, talks, opinion).</li>
-              <li><b>Skip</b>: what you never want in the feed.</li>
-              <li>Your channel ratings and 👍/👎 are added automatically.</li>
-              <li><kbd>Ctrl</kbd> + <kbd>S</kbd> saves.</li>
-            </ul>
-          </section>
-          <section className="panel-card">
-            <header><h3>Apply to existing videos</h3></header>
-            <p className="muted small">New videos use the saved profile automatically. To re-judge the current queue:</p>
-            <button disabled={dirty} title={dirty ? 'Save the profile first' : undefined} onClick={() => void retriage()}>
-              Re-triage unwatched videos
-            </button>
-          </section>
-        </aside>
-      </div>
-    </div>
   );
 }
 

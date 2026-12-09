@@ -110,6 +110,8 @@ def _summary(r) -> tuple[str, str | None]:
         parts.append(f"Prompt filter: {r['matched']} of {_plural(r['candidates'], 'video')} match")
         if r.get("failed_batches"):
             warns.append(f"{r['failed_batches']} LLM batch(es) failed; those videos were not checked")
+    if "suggestions" in r:
+        parts.append(f"Interest profile: {_plural(r['suggestions'], 'suggestion')}")
     if "items" in r:
         parts.append(f"{r.get('title') or 'Playlist'}: {_plural(r['items'], 'video')}, {r.get('new', 0)} new, "
                      f"{r.get('removed', 0)} removed")
@@ -239,6 +241,12 @@ def curate_prompt_job(c, cfg, progress, prompt: str, filters: dict) -> dict:
     from . import curate
     progress("asking the LLM")
     return curate.prompt_filter(c, cfg, prompt, filters, progress)
+
+
+def profile_suggest_job(c, cfg, progress) -> dict:
+    from . import profile_suggest
+    progress("reading your library")
+    return profile_suggest.generate(c, cfg)
 
 
 def apply_job(c, cfg, progress) -> dict:

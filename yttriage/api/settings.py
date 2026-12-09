@@ -1,9 +1,9 @@
 """Settings: overview stats, the interest profile, configuration status and recent runs."""
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, HTTPException
 
-from .. import db, usage
+from .. import db, llm, profile_suggest, runner, usage
 from ..config import cookies_path, load_config, youtube_api_key
 from .deps import conn, nav_counts, rows
 
@@ -57,10 +57,11 @@ def get_settings():
     cfg = load_config()
     with conn() as c:
         profile = db.profile(c)
+        suggestions = len(profile_suggest.load(c)["items"])
         runs = rows(c.execute(f"SELECT {RUN_COLS} FROM runs ORDER BY id DESC LIMIT 15"))
         overview = _overview(c, cfg)
-    return {"profile": profile, "has_api_key": bool(youtube_api_key()), "has_cookies": cookies_path(cfg) is not None,
-            "cookies_file": cfg["youtube"]["cookies_file"],
+    return {"profile": profile, "profile_suggestions": suggestions, "has_api_key": bool(youtube_api_key()),
+            "has_cookies": cookies_path(cfg) is not None, "cookies_file": cfg["youtube"]["cookies_file"],
             "llm": {k: cfg["llm"].get(k) for k in ("provider", "triage_model", "triage_effort", "summary_model")},
             "poll_interval_minutes": cfg["general"]["poll_interval_minutes"], "auto_triage": bool(cfg["triage"]["auto"]),
             "runs": runs, "overview": overview}
@@ -80,3 +81,22 @@ def save_profile(body: dict = Body(...)):
     with conn() as c:
         db.set_setting(c, "profile", body["profile"])
     return {"ok": True}
+
+
+@router.get("/settings/profile/suggestions")
+def get_suggestions():
+    with conn() as c:
+        return profile_suggest.load(c)
+
+
+@router.post("/settings/profile/suggestions")
+def make_suggestions():
+    if not llm.ai_enabled(load_config()):
+        raise HTTPException(409, "AI is switched off (kill switch)")
+    return {"started": runner.start("profile_suggest", "Profile suggestions", runner.profile_suggest_job)}
+
+
+@router.post("/settings/profile/suggestions/{sid}/resolve")
+def resolve_suggestion(sid: str):
+    with conn() as c:
+        return {"left": profile_suggest.resolve(c, sid)}
