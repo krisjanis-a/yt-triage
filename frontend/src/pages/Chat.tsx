@@ -23,7 +23,10 @@ export function ChatPage() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: 'nearest' }), [msgs.length]);
+  // Block body: newer browsers return a Promise from scrollIntoView, which React would treat as the cleanup.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'nearest' });
+  }, [msgs.length]);
 
   const send = async (e?: FormEvent) => {
     e?.preventDefault();
