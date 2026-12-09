@@ -13,7 +13,7 @@ import { CuratePage } from './pages/Curate';
 import { HistoryPage } from './pages/History';
 import { InboxPage } from './pages/Inbox';
 import { PlaylistsPage } from './pages/Playlists';
-import { NotFoundPage, SettingsPage } from './pages/Settings';
+import { NotFoundPage, ProfilePage, RunsPage, SettingsPage } from './pages/Settings';
 import { UsageCallPage, UsagePage } from './pages/Usage';
 import { VideoPage } from './pages/Video';
 import './styles/global.css';
@@ -36,6 +36,8 @@ const router = createBrowserRouter([
       { path: 'chat', Component: ChatPage },
       { path: 'chat/:id', Component: ChatPage },
       { path: 'settings', Component: SettingsPage },
+      { path: 'settings/profile', Component: ProfilePage },
+      { path: 'settings/runs', Component: RunsPage },
       { path: 'settings/usage', Component: UsagePage },
       { path: 'settings/usage/:id', Component: UsageCallPage },
       { path: '*', Component: NotFoundPage },

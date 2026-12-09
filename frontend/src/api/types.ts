@@ -324,7 +324,37 @@ export interface SettingsData {
   llm: { provider: string; triage_model: string; triage_effort: string; summary_model: string };
   poll_interval_minutes: number;
   auto_triage: boolean;
-  runs: { kind: string; started: string; ok: number | null; error: string | null; detail: string | null }[];
+  runs: RunRow[];
+  overview: SettingsOverview;
+}
+
+export interface RunRow {
+  id: number;
+  kind: string;
+  started: string;
+  finished: string | null;
+  ok: number | null;
+  error: string | null;
+  detail: string | null;
+}
+
+export interface SettingsOverview {
+  videos: number;
+  open: Partial<Record<Verdict | 'untriaged', number>>;
+  triaged_by: Record<string, number>;
+  channels: number;
+  rated_channels: number;
+  playlists: number;
+  summaries: number;
+  transcripts: number;
+  history: number;
+  history_7d: number;
+  changes_done: number;
+  changes_open: number;
+  ai: { d30: UsageTotal; today: UsageTotal; all: UsageTotal };
+  daily: { day: string; viewed: number; triaged: number; cost: number }[];
+  last_runs: RunRow[];
+  failed_24h: number;
 }
 
 export interface UsageTokens {

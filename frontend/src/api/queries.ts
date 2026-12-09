@@ -22,6 +22,7 @@ import type {
   OutputRow,
   PendingChange,
   PlaylistsData,
+  RunRow,
   SettingsData,
   Source,
   UsageCall,
@@ -76,6 +77,7 @@ export const keys = {
   curatePending: ['curate', 'pending'] as const,
   curateDone: ['curate', 'done'] as const,
   settings: ['settings'] as const,
+  runs: (kind: string) => ['settings', 'runs', kind] as const,
   chats: ['chats'] as const,
   chat: (id: number) => ['chat', id] as const,
   usageStats: (days: number) => ['usage', 'stats', days] as const,
@@ -148,6 +150,13 @@ export const useCurateDone = () =>
 
 export const useSettings = () =>
   useQuery({ queryKey: keys.settings, queryFn: () => get<SettingsData>('/api/settings') });
+
+export const useRuns = (kind: string) =>
+  useQuery({
+    queryKey: keys.runs(kind),
+    queryFn: () => get<{ runs: RunRow[]; kinds: string[] }>('/api/settings/runs', kind ? { kind } : {}),
+    placeholderData: keepPreviousData,
+  });
 
 export const useUsageStats = (days: number) =>
   useQuery({
