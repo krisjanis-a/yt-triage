@@ -257,6 +257,22 @@ def history_rate(vid: str, body: dict = Body(...)):
     return {"ok": True, "added": added}
 
 
+@router.post("/history/{vid}/notes")
+def history_notes(vid: str, body: dict = Body(...)):
+    """Your comment on a history video. Commenting on an untracked video adds it to yt-triage first;
+    an empty comment never adds one."""
+    notes = str(body.get("notes") or "")[:5000]
+    with conn() as c:
+        added = False
+        if notes.strip():
+            added = _track(c, vid)
+        elif db.video(c, vid) is None:
+            return {"ok": True, "added": False}
+        c.execute("UPDATE videos SET notes=? WHERE id=?", (notes, vid))
+        c.commit()
+    return {"ok": True, "added": added}
+
+
 @router.post("/history/enrich")
 def history_enrich():
     return {"started": runner.start("history_enrich", "Look up history details", runner.history_enrich_job)}

@@ -207,3 +207,10 @@ kbd { font:11px/1 ui-monospace, monospace; background:var(--raised); border:1px 
 /* list / grid switch */
 .layout-toggle button { padding:5px 10px; }
 .layout-toggle button svg.i { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+
+
+/* comment popup on list cards (Feed, channel, History, Curate) */
+dialog.comment-dlg { width:min(560px, 94vw); }
+dialog.comment-dlg .dlg-sub { padding-bottom:10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+dialog.comment-dlg .dlg-body { padding:0 22px 6px; }
+dialog.comment-dlg textarea { display:block; width:100%; box-sizing:border-box; }

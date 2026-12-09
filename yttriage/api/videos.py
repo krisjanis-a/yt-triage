@@ -120,6 +120,14 @@ def update_video(vid: str, body: dict = Body(...)):
     return {"ok": True}
 
 
+@router.get("/video/{vid}/notes")
+def video_notes(vid: str):
+    """Your comment on one video, for the list pages' comment popup ('' for a video not in yt-triage)."""
+    with conn() as c:
+        r = c.execute("SELECT notes FROM videos WHERE id=?", (vid,)).fetchone()
+    return {"notes": (r[0] or "") if r else "", "tracked": r is not None}
+
+
 @router.post("/video/{vid}/summarize")
 def summarize_video(vid: str):
     return {"started": runner.start(f"summarize:{vid}", "Summary", runner.summarize_job, vid)}

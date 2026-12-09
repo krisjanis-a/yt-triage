@@ -9,6 +9,7 @@ import type { Status, VideoRow } from '../api/types';
 import { ago, dur, ytThumb } from '../lib/format';
 import { toast } from '../lib/toast';
 import { Icon, PlayIcon } from './Icon';
+import { CommentButton } from './CommentBox';
 import { VideoRatingSelect } from './RatingSelect';
 import { Avatar, Score, VerdictBadge } from './ui';
 import '../styles/videolist.css';
@@ -42,7 +43,7 @@ export function KeyboardHelp() {
     };
   }, [open]);
   return (
-    <span className="kbd-help" ref={ref}>
+    <span className="kbd-help" ref={ref} data-tour="feed.shortcuts">
       <button className={`ghost icon small ${open ? 'cur' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open}>
         <Icon name="keyboard" /> Keyboard shortcuts
       </button>
@@ -229,14 +230,15 @@ function VideoCard({ v, selected, filters, plTitle, onSelect, onWatch, onWatched
           )}
           <span className="tags">{v.topics.map((t) => <span key={t} className="badge">{t}</span>)}</span>
         </div>
-        {v.reason && <div className="why">{v.reason}</div>}
-        <div className="actions">
+        {v.reason && <div className="why" data-tour="video.why">{v.reason}</div>}
+        <div className="actions" data-tour="video.actions">
           <a className="btn watch-btn" href={`/out/${v.id}`} target="_blank" rel="noopener"
             title="Opens YouTube and marks it watched" onClick={(e) => { e.preventDefault(); onWatch(); }}>
             <PlayIcon />Watch
           </a>
           <Link className="btn" to={`/video/${v.id}`}>{v.has_summary ? 'Read summary' : 'Details'}</Link>
           <VideoRatingSelect videoId={v.id} rating={v.user_rating} onSaved={onRated} />
+          <CommentButton videoId={v.id} title={v.title} />
           <button className={`ghost ${v.watched_at ? 'cur' : ''}`} onClick={onWatched}
             title={v.watched_at ? 'Mark as not watched' : 'I watched this: it leaves the Feed'}>
             {v.watched_at ? '✓ Watched' : 'Watched'}

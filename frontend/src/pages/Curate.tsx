@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { get, post } from '../api/client';
 import { queryClient, useCurateDone, useCuratePending, useCurateResults, useCurateSummary } from '../api/queries';
 import type { CurateFilters, CurateResults, CurateRow, CurateSummary, PendingChange } from '../api/types';
+import { CommentButton } from '../components/CommentBox';
 import { Async, Spinner, useTitle, VerdictBadge } from '../components/ui';
 import { confirm } from '../lib/dialog';
 import { ago, dur, localtime, plural, ytThumb } from '../lib/format';
@@ -27,7 +28,7 @@ export function CuratePage() {
       <div className="crumb"><Link to="/apps">← Apps</Link></div>
       <h1>Watch Later curator</h1>
       {sum.data && <Head s={sum.data} />}
-      <nav className="tabs">
+      <nav className="tabs" data-tour="curate.tabs">
         <Link to="/curate" className={tab === 'filter' ? 'on' : ''}>Filter</Link>
         <Link to="/curate?tab=pending" className={tab === 'pending' ? 'on' : ''}>Pending ({sum.data?.pending ?? '…'})</Link>
         <Link to="/curate?tab=done" className={tab === 'done' ? 'on' : ''}>Done</Link>
@@ -149,7 +150,7 @@ function FilterTab({ s }: { s: CurateSummary }) {
         </div>
       </details>
 
-      <form className="card" onSubmit={apply}>
+      <form className="card" onSubmit={apply} data-tour="curate.filters">
         <div className="grid">
           <div className="wide">
             <label htmlFor="kw">Keywords (comma-separated, any matches)</label>
@@ -276,7 +277,7 @@ function PromptCard({ form }: { form: Form }) {
     }
   };
   return (
-    <div className="card pcard">
+    <div className="card pcard" data-tour="curate.prompt">
       <label htmlFor="prompt">Ask the LLM to pick videos</label>
       <div className="pair">
         <textarea id="prompt" rows={2} value={prompt} onChange={(e) => setPrompt(e.target.value)}
@@ -420,6 +421,7 @@ function ResultRow({ x, checked, onCheck, firstOfGroup, onNotDups }: {
             <button className="small" onClick={onNotDups} title="These are different videos: stop grouping them">not duplicates</button>
           )}
           {x.pending.map(([a, t], i) => <span key={i} className="badge pend">pending: {a}{t && ` → ${t}`}</span>)}
+          <CommentButton videoId={x.id} title={x.title} />
         </div>
       </td>
     </tr>

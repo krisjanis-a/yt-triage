@@ -87,3 +87,31 @@ def test_track_history_video_core(client):
     c = open_db()
     assert core.track_history_video(c, "ok1") is True
     assert core.track_history_video(c, "ok1") is False
+
+
+def test_commenting_an_untracked_video_adds_it_and_lists_the_comment(client):
+    tc, open_db = client
+    assert tc.post("/api/history/ok1/notes", json={"notes": "great intro"}).json()["added"] is True
+    assert db.video(open_db(), "ok1")["notes"] == "great intro"
+    # clearing keeps the video, empties the comment
+    assert tc.post("/api/history/ok1/notes", json={"notes": ""}).json()["added"] is False
+    assert db.video(open_db(), "ok1")["notes"] == ""
+
+
+def test_empty_comment_never_adds_a_video(client):
+    tc, open_db = client
+    assert tc.post("/api/history/ok1/notes", json={"notes": "  "}).json()["added"] is False
+    assert db.video(open_db(), "ok1") is None
+
+
+def test_notes_endpoint_returns_one_videos_comment(client):
+    from yttriage.api import videos
+    _, open_db = client
+    app = FastAPI()
+    app.include_router(videos.router, prefix="/api")
+    tc = TestClient(app)
+    assert tc.get("/api/video/ok1/notes").json() == {"notes": "", "tracked": False}  # history-only video
+    c = open_db()
+    c.execute("UPDATE videos SET notes='keep this' WHERE id='sub1'")
+    c.commit()
+    assert tc.get("/api/video/sub1/notes").json() == {"notes": "keep this", "tracked": True}

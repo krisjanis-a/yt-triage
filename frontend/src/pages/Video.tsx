@@ -121,7 +121,7 @@ function VideoView({ d }: { d: VideoDetail }) {
           </div>
         </section>
 
-        <section className="card triage">
+        <section className="card triage" data-tour="vpage.verdict">
           <div className="row">
             <strong>AI verdict</strong>
             <VerdictBadge v={v.verdict} />
@@ -138,13 +138,13 @@ function VideoView({ d }: { d: VideoDetail }) {
           {v.reason && <p>{v.reason} <span className="muted small">— {v.triaged_by}</span></p>}
         </section>
 
-        <section className="card">
+        <section className="card" data-tour="vpage.comment">
           <strong>My comment</strong>
-          <CommentBox key={v.id} url={`/api/video/${encodeURIComponent(v.id)}`} field="notes" initial={v.notes ?? ''}
+          <CommentBox key={`${v.id}:${v.notes ?? ''}`} url={`/api/video/${encodeURIComponent(v.id)}`} field="notes" initial={v.notes ?? ''}
             placeholder="What you think of this video. Kept for later AI evaluation." />
         </section>
 
-        <section className="card">
+        <section className="card" data-tour="vpage.summary">
           <div className="row">
             <strong>Summary</strong>
             <span className="spacer" />

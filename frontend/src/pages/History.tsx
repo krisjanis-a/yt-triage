@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { post, upload } from '../api/client';
 import { keys, queryClient, useHistory } from '../api/queries';
 import type { HistoryData, HistoryDay, HistoryRow, HistoryRows } from '../api/types';
+import { CommentButton } from '../components/CommentBox';
 import { LayoutToggle } from '../components/LayoutToggle';
 import { VideoRatingSelect } from '../components/RatingSelect';
 import { Async, LoadMore, Score, useTitle, VerdictBadge } from '../components/ui';
@@ -146,7 +147,7 @@ function SearchBar({ d, url }: { d: HistoryData; url: ReturnType<typeof makeUrl>
     navigate(url({ q: text, mode, start, end, order: order === (text ? 'relevance' : 'newest') ? '' : order }));
   };
   return (
-    <form className="bar" onSubmit={submit}>
+    <form className="bar" onSubmit={submit} data-tour="history.search">
       <span className="seg"
         title="Text: the words must appear (title, channel, tags, description). Meaning: finds videos about it, even with other words.">
         <label><input type="radio" checked={mode === ''} onChange={() => setMode('')} /><span>Text</span></label>
@@ -173,7 +174,7 @@ function Timeline({ d, url, filtered }: { d: HistoryData; url: ReturnType<typeof
   const f = d.filters;
   return (
     <>
-      <div className={`tl ${f.start || f.end ? 'has-sel' : ''}`}>
+      <div className={`tl ${f.start || f.end ? 'has-sel' : ''}`} data-tour="history.timeline">
         <div className="bars">
           {d.timeline.map((t) => (
             <Link key={t.m} to={url({ start: t.m, end: t.m })} className={`${t.sel ? 'sel' : ''} ${t.n ? '' : 'zero'}`}
@@ -233,6 +234,9 @@ function HistoryItem({ r, url }: { r: HistoryRow; url: ReturnType<typeof makeUrl
     const res = await post<{ added: boolean }>(`${path}/rate`, { user_rating: value });
     if (res.added) added();
   };
+  const comment = async (text: string) => {
+    if ((await post<{ added: boolean }>(`${path}/notes`, { notes: text })).added) added();
+  };
 
   const videoLink = (children: ReactNode, className?: string) =>
     tracked
@@ -263,6 +267,7 @@ function HistoryItem({ r, url }: { r: HistoryRow; url: ReturnType<typeof makeUrl
             ? <Link className="btn" to={`/video/${r.video_id}`}>Details</Link>
             : <a className="btn" href={yt} target="_blank" rel="noopener" title="Open on YouTube">YouTube</a>}
           <VideoRatingSelect videoId={r.video_id} rating={rating} save={rate} onSaved={setRating} />
+          <CommentButton videoId={r.video_id} title={r.title} save={comment} />
           {!tracked && (
             <button className="ghost" onClick={() => void track()}
               title="Add to yt-triage (untriaged, marked watched, source Watch History) to triage, summarize or search it. Rating it does this too.">
@@ -320,7 +325,7 @@ function Side({ d, url }: { d: HistoryData; url: ReturnType<typeof makeUrl> }) {
           </ol>
         </section>
       )}
-      <details className="src">
+      <details className="src" data-tour="history.sources">
         <summary>
           Sources & indexing{(cover.looked_up < cover.videos || !cover.embedded) && <span className="muted"> · setup incomplete</span>}
         </summary>
