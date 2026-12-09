@@ -1,0 +1,39 @@
+/* playlists page — scoped to .p-playlists (native CSS nesting) */
+.p-playlists {
+  .page-h { display:flex; align-items:flex-end; gap:12px; margin:4px 0 16px; flex-wrap:wrap; }
+  .page-h h1 { font-size:28px; font-weight:700; margin:0; letter-spacing:-.4px; }
+  .page-h .sub { color:var(--muted); font-size:13px; padding-bottom:5px; }
+  .addbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px; }
+  .addbar input#url { height:38px; border-radius:var(--pill); padding:0 16px; flex:0 1 460px; min-width:280px; }
+  .note { margin:6px 0 22px; max-width:900px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:28px 16px; }
+  .pl { min-width:0; }
+  /* stacked cover */
+  .cover { position:relative; display:block; aspect-ratio:16/9; margin-top:10px; }
+  .cover::before, .cover::after { content:""; position:absolute; left:50%; transform:translateX(-50%); border-radius:var(--r) var(--r) 0 0;
+                                  background:var(--hover); }
+  .cover::before { top:-10px; width:86%; height:10px; opacity:.5; }
+  .cover::after { top:-5px; width:93%; height:5px; }
+  .cover .img { position:absolute; inset:0; border-radius:var(--r); overflow:hidden; background:linear-gradient(135deg, #3a3a3a, #1c1c1c); }
+  .cover img { width:100%; height:100%; object-fit:cover; display:none; }
+  body.thumbs & .cover img { display:block; }
+  .cover .ph { position:absolute; inset:0; display:grid; place-items:center; color:#fff; opacity:.6; }
+  body.thumbs & .cover .img:has(img[src]) .ph { display:none; }
+  .cover .count { position:absolute; right:8px; bottom:8px; display:flex; align-items:center; gap:4px; background:rgba(0,0,0,.8);
+                  color:#fff; font-size:12px; font-weight:500; padding:2px 6px; border-radius:4px; }
+  .cover .count svg, .cover .ph svg { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .cover:hover .img { outline:2px solid var(--fg); outline-offset:-2px; }
+  .pl h3 { margin:12px 0 4px; font-size:16px; font-weight:500; }
+  .pl h3 a { color:var(--fg); text-decoration:none; }
+  .pl .meta { color:var(--muted); font-size:12.5px; }
+  .pl .meta .sep::before { content:"•"; margin:0 5px; }
+  .pl .acts { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; --ol:color-mix(in srgb, var(--fg) 20%, transparent); }
+  .pl .acts button { font-size:12.5px; padding:4px 12px; }
+  .pl .acts button.ghost { border:1px solid var(--ol); color:var(--muted); }
+  .pl .acts button.ghost:hover { color:var(--fg); }
+}
+.p-playlists {
+  .pl .acts a.btn { font-size:12.5px; padding:4px 12px; }
+  .pl .acts a.btn.ghost { border:1px solid var(--ol); color:var(--muted); }
+  .pl .acts a.btn.ghost:hover { color:var(--fg); }
+}

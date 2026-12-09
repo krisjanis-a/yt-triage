@@ -1,6 +1,5 @@
-{% extends "base.html" %}
-{% block title %}Apps · yt-triage{% endblock %}
-{% block style %}
+/* apps page — scoped to .p-apps (native CSS nesting) */
+.p-apps {
   .launcher { display:grid; grid-template-columns:repeat(auto-fill, 128px); gap:28px 20px; padding:28px 8px; }
   .tile { display:flex; flex-direction:column; align-items:center; gap:10px; text-decoration:none; color:var(--fg);
           border-radius:14px; padding:10px 4px; outline:none; }
@@ -14,22 +13,4 @@
   .tile .count { position:absolute; top:-6px; right:-6px; min-width:20px; height:20px; padding:0 6px; border-radius:10px;
                  background:var(--accent); color:#fff; font-size:11px; font-weight:600; display:grid; place-items:center; }
   .sep { grid-column:1 / -1; border-top:1px solid var(--line); margin:4px 0; }
-{% endblock %}
-{% block main %}
-<div class="launcher">
-  {% for name, a in apps.items() %}
-  <a class="tile" href="{{ a.href or '/apps/' ~ name }}" title="{{ a.description }}">
-    <span class="ico">{{ (a.icon or generic_icon)|safe }}
-      {% if counts_by_app.get(name) %}<span class="count" title="saved outputs">{{ counts_by_app[name] }}</span>{% endif %}</span>
-    <span class="name">{{ a.title }}</span>
-  </a>
-  {% endfor %}
-  <a class="tile" href="/outputs" title="Every document the mini-apps, chat and MCP have saved">
-    <span class="ico"><svg viewBox="0 0 48 48"><rect x="13" y="5" width="26" height="32" rx="4" fill="#93c5fd"/>
-      <rect x="8" y="11" width="26" height="32" rx="4" fill="#3b82f6"/>
-      <path d="M14 21h14M14 27h14M14 33h9" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>
-      {% if total_outputs %}<span class="count">{{ total_outputs }}</span>{% endif %}</span>
-    <span class="name">Outputs</span>
-  </a>
-</div>
-{% endblock %}
+}

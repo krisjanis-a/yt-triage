@@ -1,0 +1,320 @@
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router';
+
+import { post, upload } from '../api/client';
+import { useHistory } from '../api/queries';
+import type { HistoryData, HistoryRow } from '../api/types';
+import { Async, useTitle } from '../components/ui';
+import { dur, localdate, num, ytThumb } from '../lib/format';
+import { kick } from '../lib/jobs';
+import { useThumbs } from '../lib/prefs';
+import { toast } from '../lib/toast';
+import '../styles/history.css';
+
+const LN: Record<string, string> = { u1: '< 1 min', '1-4': '1–4 min', '4-20': '4–20 min', '20-60': '20–60 min', '60+': '1 h +' };
+const MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+type UrlState = { q: string; channel: string; start: string; end: string; length: string[]; mode: string; order: string; page?: number };
+
+/** The page's own URL builder (same rules as before: defaults left out). */
+function makeUrl(d: HistoryData) {
+  const state: UrlState = {
+    ...d.filters, mode: d.mode === 'meaning' ? 'meaning' : '',
+    order: d.order !== (d.filters.q ? 'relevance' : 'newest') ? d.order : '',
+  };
+  return (change: Partial<UrlState>) => {
+    const s = { ...state, page: undefined, ...change };
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(s)) {
+      if (Array.isArray(v)) v.forEach((x) => p.append(k, x));
+      else if (v) p.set(k, String(v));
+    }
+    const qs = p.toString();
+    return `/history${qs ? `?${qs}` : ''}`;
+  };
+}
+
+export function HistoryPage() {
+  useTitle('History');
+  const { search } = useLocation();
+  const q = useHistory(search.replace(/^\?/, ''));
+  return (
+    <div className="p-history">
+      <Async q={q}>{(d) => <HistoryView d={d} stale={q.isPlaceholderData} />}</Async>
+    </div>
+  );
+}
+
+function HistoryView({ d, stale }: { d: HistoryData; stale: boolean }) {
+  const url = makeUrl(d);
+  const f = d.filters;
+  const filtered = !!(f.q || f.channel || f.start || f.end || f.length.length);
+  const toggleLength = (k: string) => Object.keys(LN).filter((x) => f.length.includes(x) !== (x === k));
+  const d0 = f.start ? new Date(`${f.start}T00:00`) : null;
+  const d1 = f.end ? new Date(`${f.end}T00:00`) : null;
+  const dmy = (x: Date | null) => (x ? x.toLocaleDateString('en-GB').replace(/\//g, '.') : '…');
+
+  return (
+    <>
+      <div className="page-h">
+        <h1>History</h1>
+        <span className="sub">
+          {!!d.stats.entries && <>{num(d.stats.videos)} videos {d.stats.first && `· exact times ${d.stats.first.slice(0, 10)} – ${d.stats.last?.slice(0, 10)}`}</>}
+        </span>
+      </div>
+      <div className="layout">
+        <div className={stale ? 'fetching' : undefined}>
+          <SearchBar key={`${f.q}|${d.mode}|${f.start}|${f.end}|${d.order}`} d={d} url={url} />
+          <div className="lens small">
+            <span className="muted">Length</span>
+            {Object.entries(LN).map(([k, l]) => (
+              <Link key={k} to={url({ length: toggleLength(k) })} className={f.length.includes(k) ? 'on' : ''}>{l}</Link>
+            ))}
+          </div>
+          {d.note && <p className="err small">{d.note}</p>}
+          {filtered && (
+            <div className="chips2 small">
+              <span className="muted">{num(d.total)} video{d.total !== 1 && 's'}</span>
+              {f.q && <span className="badge">“{f.q}”<Link to={url({ q: '', order: '' })} title="Clear search">✕</Link></span>}
+              {f.channel && <span className="badge">{d.channel_title || f.channel}<Link to={url({ channel: '' })} title="Clear channel">✕</Link></span>}
+              {f.length.length > 0 && (
+                <span className="badge">{f.length.map((k) => LN[k]).join(', ')}<Link to={url({ length: [] })} title="Clear length">✕</Link></span>
+              )}
+              {(f.start || f.end) && (
+                <span className="badge">{dmy(d0)} – {dmy(d1)}<Link to={url({ start: '', end: '' })} title="Clear dates">✕</Link></span>
+              )}
+              {d.mode === 'meaning' && f.q && (
+                <span className="muted">closest {d.meaning_k} by meaning{(f.channel || f.start || f.end || f.length.length) && ' within the filters'}</span>
+              )}
+              {d.fuzzy && <span className="muted">no whole-word match, showing text containing “{f.q}”</span>}
+              <Link className="muted" to="/history">clear all</Link>
+            </div>
+          )}
+          <Timeline d={d} url={url} filtered={filtered} />
+          {d.days.map((g, i) => (
+            <div key={`${g.day}-${i}`}>
+              {g.day && <h2 className="day">{g.day}</h2>}
+              {g.rows.map((r) => <HistoryItem key={r.video_id} r={r} url={url} />)}
+            </div>
+          ))}
+          {d.days.length === 0 && (
+            <div className="empty">
+              {filtered ? 'Nothing in your history matches.' : 'No history yet. Sync it or import a Takeout export (right).'}
+            </div>
+          )}
+          {d.pages > 1 && (
+            <div className="pager">
+              {d.page > 1 && <Link className="btn ghost" to={url({ page: d.page - 1 })}>← Previous</Link>}
+              <span className="muted small">page {d.page} of {d.pages}</span>
+              {d.page < d.pages && <Link className="btn ghost" to={url({ page: d.page + 1 })}>Next →</Link>}
+            </div>
+          )}
+        </div>
+        <Side d={d} url={url} />
+      </div>
+    </>
+  );
+}
+
+function SearchBar({ d, url }: { d: HistoryData; url: ReturnType<typeof makeUrl> }) {
+  const navigate = useNavigate();
+  const [mode, setMode] = useState(d.mode === 'meaning' ? 'meaning' : '');
+  const [q, setQ] = useState(d.filters.q);
+  const [start, setStart] = useState(d.filters.start);
+  const [end, setEnd] = useState(d.filters.end);
+  const submit = (e?: FormEvent, order: string = d.order) => {
+    e?.preventDefault();
+    const text = q.trim();
+    navigate(url({ q: text, mode, start, end, order: order === (text ? 'relevance' : 'newest') ? '' : order }));
+  };
+  return (
+    <form className="bar" onSubmit={submit}>
+      <span className="seg"
+        title="Text: the words must appear (title, channel, tags, description). Meaning: finds videos about it, even with other words.">
+        <label><input type="radio" checked={mode === ''} onChange={() => setMode('')} /><span>Text</span></label>
+        <label><input type="radio" checked={mode === 'meaning'} onChange={() => setMode('meaning')} /><span>Meaning</span></label>
+      </span>
+      <input type="search" value={q} onChange={(e) => setQ(e.target.value)}
+        placeholder={mode === 'meaning' ? 'Describe the video, e.g. guy restoring an old boat' : 'Search: words in any order, partial words ok'} />
+      <span className="dates">
+        <input type="date" value={start} onChange={(e) => setStart(e.target.value)} title="From" /> –
+        <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} title="To" />
+      </span>
+      <select value={d.order} title="Sort" onChange={(e) => submit(undefined, e.target.value)}>
+        {d.filters.q && <option value="relevance">Best match</option>}
+        <option value="newest">Newest first</option>
+        <option value="oldest">Oldest first</option>
+      </select>
+      <button>Search</button>
+    </form>
+  );
+}
+
+function Timeline({ d, url, filtered }: { d: HistoryData; url: ReturnType<typeof makeUrl>; filtered: boolean }) {
+  if (d.timeline.length <= 1) return null;
+  const f = d.filters;
+  return (
+    <>
+      <div className={`tl ${f.start || f.end ? 'has-sel' : ''}`}>
+        <div className="bars">
+          {d.timeline.map((t) => (
+            <Link key={t.m} to={url({ start: t.m, end: t.m })} className={`${t.sel ? 'sel' : ''} ${t.n ? '' : 'zero'}`}
+              title={`${MN[t.mo - 1]} ${t.y} · ${num(t.n)} watch${t.n !== 1 ? 'es' : ''}`}>
+              <span style={{ ['--h' as string]: `${d.peak ? Math.round((1000 * t.n) / d.peak) / 10 : 0}%` }} />
+            </Link>
+          ))}
+        </div>
+        <div className="years">
+          {d.years.map((y) => (
+            <Link key={y.y} to={url({ start: String(y.y), end: String(y.y) })} style={{ flexGrow: y.months }}
+              className={f.start.slice(0, 4) === String(y.y) && f.end.slice(0, 4) === String(y.y) ? 'sel' : ''}
+              title={`${y.y} · ${num(y.n)} watches`}>
+              {y.months >= 3 ? y.y : ''}
+            </Link>
+          ))}
+        </div>
+      </div>
+      <p className="muted small tl-note">
+        {(f.q || f.channel) && filtered && 'Where your matches are over time. '}Click a month or year to narrow the list.
+      </p>
+    </>
+  );
+}
+
+const VERDICT_CLS: Record<string, string> = { watch: 'v-watch', summary: 'v-summary', skip: 'v-skip' };
+
+function HistoryItem({ r, url }: { r: HistoryRow; url: ReturnType<typeof makeUrl> }) {
+  const [thumbs] = useThumbs();
+  const [tracked, setTracked] = useState(r.tracked);
+  const yt = `https://www.youtube.com/watch?v=${r.video_id}`;
+  const unavailable = !r.title || r.title.startsWith('https://');
+  const track = async () => {
+    try {
+      await post(`/api/history/${encodeURIComponent(r.video_id)}/track`);
+      setTracked(true);
+      toast('Added. It will be triaged with the next batch.', { type: 'success' });
+    } catch (e) {
+      toast((e as Error).message, { type: 'error' });
+    }
+  };
+  const title = unavailable
+    ? <span className="muted" title="Takeout has no title for it: usually removed or private">Unavailable video</span>
+    : r.title;
+  const videoLink = (children: ReactNode, className?: string) =>
+    r.tracked
+      ? <Link className={className} to={`/video/${r.video_id}`}>{children}</Link>
+      : <a className={className} href={yt} target="_blank" rel="noopener">{children}</a>;
+  return (
+    <div className="row">
+      {videoLink(<>
+        {thumbs && <img loading="lazy" src={ytThumb(r.video_id)} alt="" />}
+        {r.duration_s ? <span className="len">{dur(r.duration_s)}</span> : null}
+      </>, 'thumb')}
+      <div className="body">
+        <h3>{videoLink(title)}</h3>
+        <div className="meta">
+          {r.channel_id
+            ? <Link to={url({ channel: r.channel_id })} title="Only this channel (keeps search and dates)">{r.channel_title || r.channel_id}</Link>
+            : r.channel_title}
+          <span className="sep" />
+          {r.exact ? localdate(r.at)
+            : <span title="Synced via yt-dlp: no exact watch time, this is when the sync first saw it">seen {localdate(r.at)}</span>}
+          {r.times > 1 && <><span className="sep" />watched {r.times}×</>}
+        </div>
+        <div className="acts">
+          {tracked ? (
+            r.verdict
+              ? <span className={`badge ${VERDICT_CLS[r.verdict]}`}>{r.verdict}{r.score !== null && ` ${r.score}`}</span>
+              : <span className="badge">in yt-triage · not triaged</span>
+          ) : (
+            <button className="ghost" onClick={() => void track()}
+              title="Add to yt-triage (untriaged, marked watched) to triage, summarize or search it">Add to yt-triage</button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Side({ d, url }: { d: HistoryData; url: ReturnType<typeof makeUrl> }) {
+  const file = useRef<HTMLInputElement>(null);
+  const cover = d.cover;
+  const left = cover.videos - cover.looked_up;
+  const job = async (path: string) => {
+    try {
+      const r = await post<{ started: boolean }>(path);
+      if (!r.started) toast('That job is already running', { type: 'warning' });
+      kick();
+    } catch (e) {
+      toast((e as Error).message, { type: 'error' });
+    }
+  };
+  const imp = async () => {
+    const f = file.current?.files?.[0];
+    if (!f) return;
+    toast('Importing history…');
+    try {
+      const r = await upload<{ new: number; marked_watched: number; history: number }>('/api/history/import', f);
+      toast(`${num(r.new)} new, ${num(r.marked_watched)} tracked videos marked watched`,
+        { type: 'success', title: `History: ${num(r.history)} watches read` });
+      kick();
+    } catch (e) {
+      toast((e as Error).message, { type: 'error', title: 'Import failed' });
+    } finally {
+      if (file.current) file.current.value = '';
+    }
+  };
+  return (
+    <aside className="side">
+      {d.top.length > 0 && (
+        <section>
+          <h4>Most watched channels</h4>
+          <ol>
+            {d.top.map((t) => (
+              <li key={t.channel_id}>
+                <Link to={url({ channel: t.channel_id })} className={t.channel_id === d.filters.channel ? 'on' : ''}>
+                  {t.title || t.channel_id}
+                </Link>
+                <span>{t.n}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      <details className="src">
+        <summary>
+          Sources & indexing{(cover.looked_up < cover.videos || !cover.embedded) && <span className="muted"> · setup incomplete</span>}
+        </summary>
+        <div className="cov">
+          Details: <b>{num(cover.looked_up)}</b> of {num(cover.videos)} looked up
+          {!!cover.unavailable && ` (${num(cover.unavailable)} unavailable)`}
+        </div>
+        {left > 0 && (
+          <>
+            <button onClick={() => void job('/api/history/enrich')} disabled={!d.has_key}
+              title="Length, description, tags. Resumes where it stopped.">
+              Look up details ({num(left)} left, ≈{num(Math.ceil(left / 50))} API units)
+            </button>
+            {!d.has_key && <p className="err small">Needs YOUTUBE_API_KEY.</p>}
+          </>
+        )}
+        <div className="cov">Meaning search: <b>{num(cover.embedded)}</b> of {num(cover.videos)} indexed</div>
+        <button onClick={() => void job('/api/history/embed')}
+          title="Local model, runs on this machine. Best after looking up details (descriptions make it smarter).">
+          Index for meaning search
+        </button>
+        <hr />
+        <button onClick={() => void job('/api/history/sync')} disabled={!d.has_cookies}>Sync recent history</button>
+        {!d.has_cookies && <p className="err small">No cookies file at <code>{d.cookies_file}</code>.</p>}
+        <label className="small">
+          Import Takeout <code>watch-history.json</code> or .zip:<br />
+          <input type="file" ref={file} accept=".json,.zip" onChange={() => void imp()} />
+        </label>
+        <p className="muted small">
+          Sync reads the newest 1,000 entries (no exact times). Takeout has everything with times:
+          takeout.google.com → YouTube → History, format JSON. Read-only; history is never triaged automatically.
+        </p>
+      </details>
+    </aside>
+  );
+}

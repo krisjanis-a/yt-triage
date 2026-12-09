@@ -1,0 +1,35 @@
+/* video page — scoped to .p-video (native CSS nesting) */
+.p-video {
+  .grid { display:grid; grid-template-columns: minmax(0,1fr) 380px; gap:24px; }
+  @media (max-width: 1050px) { .grid { grid-template-columns: 1fr; } }
+  .player { position:relative; display:block; aspect-ratio:16/9; border-radius:var(--r); overflow:hidden; background:#000; }
+  .player img { width:100%; height:100%; object-fit:cover; display:none; opacity:.85; }
+  body.thumbs & .player img { display:block; }
+  .player .play { position:absolute; inset:0; margin:auto; width:72px; height:50px; border-radius:14px; background:var(--brand);
+                  display:grid; place-items:center; transition:transform .15s; box-shadow:0 4px 18px rgba(0,0,0,.4); }
+  .player:hover .play { transform:scale(1.08); }
+  .player .len { position:absolute; right:10px; bottom:12px; background:rgba(0,0,0,.8); color:#fff; font-size:12.5px; padding:2px 6px; border-radius:4px; }
+  .player .hint { position:absolute; left:12px; bottom:12px; color:#fff; font-size:12px; opacity:.8; }
+  .player .bar-s { position:absolute; left:0; right:0; bottom:0; height:5px; background:var(--brand); }
+  h1 { font-size:20px; font-weight:600; margin:12px 0 10px; line-height:1.35; }
+  .owner { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  .owner .av { width:40px; height:40px; border-radius:50%; object-fit:cover; display:grid; place-items:center; color:#fff; font-weight:600; flex:none; }
+  .owner .who b { display:block; font-size:16px; font-weight:600; }
+  .seg { display:inline-flex; border-radius:var(--pill); background:var(--raised); overflow:hidden; }
+  .seg button { border-radius:0; background:transparent; border-right:1px solid var(--line); }
+  .seg button:last-child { border-right:0; }
+  .seg button:hover { background:var(--hover); }
+  .seg button.primary { background:var(--inv-bg); color:var(--inv-fg); }
+  .descbox { background:var(--raised); border-radius:var(--r); padding:12px 14px; margin-bottom:16px; }
+  .descbox .top { font-weight:600; font-size:13.5px; display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; margin-bottom:6px; }
+  .descbox p { margin:0; }
+  .meta { color:var(--muted); display:flex; flex-wrap:wrap; gap:4px 12px; }
+  .links li { margin-bottom:4px; }
+  .comment { border-bottom:1px solid var(--line); padding:8px 0; font-size:13px; white-space:pre-line; }
+  .comment:last-child { border-bottom:0; }
+  details summary { cursor:pointer; color:var(--muted); font-weight:500; }
+  pre.desc { white-space:pre-wrap; font:13px/1.5 inherit; margin:8px 0 0; }
+  #transcript { white-space:pre-wrap; font-size:13px; max-height:500px; overflow:auto; margin-top:8px; }
+  .side .card strong { display:block; font-size:15px; margin-bottom:6px; }
+  .side .card { background:transparent; border-color:var(--line); }
+}

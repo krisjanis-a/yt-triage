@@ -20,6 +20,7 @@ timestamps, useful links from the description and what the top comments add. Web
 cp config.example.toml config.toml     # models, polling interval, triage rules
 cp .env.example .env                   # keys
 uv sync
+make frontend                          # build the web UI (in a Node container; or: cd frontend && npm ci && npm run build)
 uv run yttriage run                    # UI + scheduler
 ```
 Then: **Settings** → write your interest profile. **Channels** → import `subscriptions.csv` (takeout.google.com → YouTube →
@@ -206,6 +207,8 @@ change Watch Later at all and allows only about 200 playlist inserts a day.
 
 ## Commands
 - `make test`: pytest suite (temporary DB, fake YouTube client, no network)
+- `make frontend`: build the React UI into `frontend/dist` (Node runs in a container) · `make frontend-dev`: hot-reloading
+  UI on http://localhost:5173 against the running server · `make typecheck`
 - `yttriage run [--no-scheduler]`: web UI plus background polling
 - `yttriage poll` · `yttriage triage [--limit N]`
 - `yttriage import-wl` · `yttriage import-playlist <url>` · `yttriage import-subs subscriptions.csv`
@@ -228,7 +231,9 @@ Pick **one** of these. They all use port 8792 and the same `data/`, so don't run
 make start        # build + run in the background (restart: unless-stopped)
 make logs | make restart | make stop | make recreate | make import-wl
 ```
-`config.toml`, `./data` and the source folder are bind-mounted, sharing the DB with native runs. Inside Docker, use
+`config.toml`, `./data`, the Python source and the built UI (`frontend/dist`) are bind-mounted, so data stays on disk
+(shared with native runs) and the image only holds Python dependencies: rebuild (`make start`) only after `uv.lock`
+changes. Python changes: `make restart`. UI changes: `make frontend` (builds in a Node container), then reload the page. Inside Docker, use
 `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in `.env` (the `ant` sign-in profile is not mounted). There is no login, so keep
 it bound to 127.0.0.1 unless it runs behind something that adds authentication.
 
@@ -245,3 +250,11 @@ On WSL it runs while the WSL VM is up; to start without a login session: `sudo l
   Whisper transcription is a possible later addition.
 - Using cookies and transcript scraping is outside YouTube's API terms. This is a personal tool: use it on your own
   terms.
+
+## Code layout
+- `yttriage/` — Python backend. `web.py` is the FastAPI app shell (routers, Google sign-in, `.md` downloads, serving
+  the UI); `api/` holds the JSON API, one router per area (videos, channels, playlists, history, apps, curate, settings,
+  system); `core.py`, `db.py`, `curate.py`, `triage.py`, … are the library the API, CLI and MCP server share.
+- `frontend/` — React + TypeScript UI (Vite, React Router, TanStack Query). `src/pages/` has one file per page,
+  `src/components/` the shell (top bar, sidebar, activity panel, dialogs, toasts), `src/api/` the typed client and
+  queries, `src/styles/` the CSS (global + one scoped file per page).

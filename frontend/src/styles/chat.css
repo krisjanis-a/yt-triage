@@ -1,0 +1,9 @@
+/* chat page — scoped to .p-chat (native CSS nesting) */
+.p-chat {
+  #log { min-height:300px; }
+  .msg { margin-bottom:10px; }
+  .msg.user { text-align:right; }
+  .msg.user .bubble { background:var(--badge); display:inline-block; padding:6px 10px; border-radius:8px; white-space:pre-wrap; text-align:left; }
+  .tools { font-size:12px; color:var(--muted); }
+  form.ask { display:flex; gap:8px; } form.ask textarea { flex:1; }
+}

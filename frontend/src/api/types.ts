@@ -1,0 +1,312 @@
+// Response shapes of the FastAPI JSON API (yttriage/api/).
+
+export type Verdict = 'watch' | 'summary' | 'skip';
+export type Status = 'new' | 'saved' | 'done' | 'hidden';
+export type JobState = 'running' | 'done' | 'error' | 'warning';
+
+export interface Job {
+  key: string;
+  label: string;
+  state: JobState;
+  progress: string;
+  error: string | null;
+  summary?: string;
+  started: number;
+  finished: number | null;
+  output?: number;
+  output_title?: string;
+}
+
+export interface AppState {
+  jobs: Job[];
+  ai_on: boolean;
+  ai_forced: boolean;
+  counts: { verdicts: Partial<Record<Verdict | 'untriaged', number>>; saved: number };
+}
+
+export interface Source {
+  id: string;
+  title: string;
+  item_count: number | null;
+}
+
+export interface VideoRow {
+  id: string;
+  title: string | null;
+  channel_id: string | null;
+  channel_title: string | null;
+  published_at: string | null;
+  duration_s: number | null;
+  verdict: Verdict | null;
+  score: number | null;
+  reason: string | null;
+  topics: string[];
+  status: Status;
+  user_verdict: 'up' | 'down' | null;
+  watched_at: string | null;
+  has_summary: boolean;
+  channel_thumb: string;
+  sources: string[];
+}
+
+export interface VideoList {
+  rows: VideoRow[];
+  total: number;
+  hours: number;
+  page: number;
+  pages: number;
+}
+
+export interface Link {
+  url: string;
+  host: string;
+  label: string;
+  category: string;
+}
+
+export interface VideoDetail {
+  video: VideoRow & {
+    description: string | null;
+    notes: string | null;
+    triaged_by: string | null;
+    view_count: number | null;
+    tags: string[];
+  };
+  channel_thumb: string;
+  channel_rating: number | null;
+  links: Link[];
+  chapters: { ts: string; title: string }[];
+  comments: { author: string; likes: number; text: string }[];
+  summary: { html: string; model: string; created_at: string } | null;
+  sources: string[];
+  transcript: { language: string | null; is_generated: number | null; error: string | null; ok: number } | null;
+}
+
+export interface ChannelRow {
+  id: string;
+  title: string | null;
+  thumb: string | null;
+  origin: string | null;
+  last_polled: string | null;
+  last_error: string | null;
+  rating: number | null;
+  n: number;
+  n_watch: number;
+  n_summary: number;
+  n_skip: number;
+  n_wl: number;
+}
+
+export interface GoogleStatus {
+  configured: boolean;
+  connected: boolean;
+  channel_title: string;
+  error: string;
+  redirect_uri: string;
+}
+
+export interface ChannelsData {
+  rows: ChannelRow[];
+  google: GoogleStatus;
+  last_sync: { started: string; ok: number | null; error: string | null } | null;
+  max_age_days: number;
+  sync_hours: number;
+}
+
+export interface PlaylistRow {
+  id: string;
+  title: string;
+  url: string;
+  item_count: number | null;
+  imported_at: string | null;
+  untriaged: number;
+  cover: string | null;
+  n_watch: number;
+  secs: number;
+}
+
+export interface PlaylistsData {
+  rows: PlaylistRow[];
+  has_cookies: boolean;
+  cookies_file: string;
+}
+
+export interface HistoryRow {
+  video_id: string;
+  title: string | null;
+  channel_id: string | null;
+  channel_title: string | null;
+  at: string | null;
+  exact: boolean;
+  times: number;
+  tracked: boolean;
+  verdict: Verdict | null;
+  score: number | null;
+  duration_s: number | null;
+  available: number | null;
+}
+
+export interface HistoryFilters {
+  q: string;
+  channel: string;
+  start: string;
+  end: string;
+  length: string[];
+}
+
+export interface HistoryData {
+  days: { day: string; rows: HistoryRow[] }[];
+  total: number;
+  page: number;
+  pages: number;
+  order: 'relevance' | 'newest' | 'oldest';
+  mode: 'text' | 'meaning';
+  fuzzy: boolean;
+  note: string;
+  meaning_k: number;
+  filters: HistoryFilters;
+  channel_title: string;
+  timeline: { m: string; y: number; mo: number; n: number; sel: boolean }[];
+  years: { y: number; months: number; n: number }[];
+  peak: number;
+  top: { channel_id: string; title: string; n: number }[];
+  stats: { entries: number; videos: number; first: string | null; last: string | null };
+  cover: { videos: number; looked_up: number; unavailable: number; embedded: number };
+  has_cookies: boolean;
+  has_key: boolean;
+  cookies_file: string;
+}
+
+export interface AppField {
+  name: string;
+  label: string;
+  kind: 'text' | 'textarea' | 'playlist' | 'select' | 'checkbox';
+  options: string[];
+  default: string;
+  help: string;
+}
+
+export interface MiniApp {
+  name: string;
+  title: string;
+  description: string;
+  icon: string;
+  href: string;
+  uses_llm: boolean;
+  fields: AppField[];
+  outputs: number;
+}
+
+export interface OutputRow {
+  id: number;
+  app: string;
+  app_title: string;
+  title: string;
+  created_at: string;
+}
+
+export interface Output extends OutputRow {
+  markdown: string;
+  html: string;
+}
+
+export interface CurateFilters {
+  kw: string;
+  topic: string;
+  similar: string;
+  verdict: string;
+  channel: string;
+  cid: string;
+  kw_desc: boolean;
+  unavailable: boolean;
+  dups: boolean;
+  similar_n: number;
+  rmin: number | null;
+  rmax: number | null;
+  older: number | null;
+  longer: number | null;
+  shorter: number | null;
+  run: number | null;
+}
+
+export interface CurateRow {
+  id: string;
+  title: string | null;
+  channel_id: string | null;
+  channel_title: string | null;
+  duration_s: number | null;
+  published_at: string | null;
+  verdict: Verdict | null;
+  score: number | null;
+  reason: string | null;
+  topics: string[];
+  position: number | null;
+  rating: number | null;
+  why: string[];
+  pending: [string, string][];
+  dup_group?: string[];
+}
+
+export interface CurateSummary {
+  wl_total: number;
+  wl_gone: number;
+  pending: number;
+  approved: number;
+  applying: boolean;
+  overview: {
+    verdicts: Partial<Record<Verdict | 'untriaged', { n: number; hours: number }>>;
+    dups: number;
+    channels: { channel_id: string; title: string; n: number; hours: number }[];
+    hours: number;
+  };
+  runs: { id: number; prompt: string; candidates: number; matched: number; created_at: string }[];
+  targets: string[];
+  topics: { topic: string; n: number }[];
+  actions: Record<string, string>;
+  labels: Record<string, string>;
+  purgatory: string;
+}
+
+export interface CurateResults {
+  filters: CurateFilters;
+  filtered: boolean;
+  rows: CurateRow[];
+  note: string;
+  cid_title: string;
+  hours: number;
+}
+
+export interface PendingChange {
+  id: number;
+  video_id: string;
+  action: string;
+  target_id: string | null;
+  target_title: string | null;
+  status: 'proposed' | 'approved' | 'failed' | 'done' | 'undone';
+  reason: string | null;
+  error: string | null;
+  proposed_by: string;
+  created_at: string;
+  decided_at: string | null;
+  title: string | null;
+  channel_title: string | null;
+  duration_s: number | null;
+  can_undo?: boolean;
+}
+
+export interface SettingsData {
+  profile: string;
+  has_api_key: boolean;
+  has_cookies: boolean;
+  cookies_file: string;
+  llm: { provider: string; triage_model: string; triage_effort: string; summary_model: string };
+  poll_interval_minutes: number;
+  auto_triage: boolean;
+  runs: { kind: string; started: string; ok: number | null; error: string | null; detail: string | null }[];
+}
+
+export interface ChatReply {
+  reply: string;
+  html: string;
+  tool_calls: { name: string }[];
+}

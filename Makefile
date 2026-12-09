@@ -4,13 +4,13 @@ UV := $(shell command -v uv)
 
 .PHONY: help start stop restart recreate logs poll triage import-wl shell \
         service-install service-uninstall service-start service-stop service-restart service-status service-logs \
-        ai-on ai-off ai-status test
+        ai-on ai-off ai-status test frontend frontend-dev typecheck
 
 help:
 	@echo "Docker:  start stop restart recreate logs poll triage import-wl shell"
 	@echo "systemd: service-install service-uninstall service-start service-stop service-restart service-status service-logs"
 	@echo "AI:      ai-off ai-on ai-status   (kill switch; same as the button in the UI)"
-	@echo "Dev:     test   (pytest, no network)"
+	@echo "Dev:     test   (pytest, no network) · frontend (build the React UI) · frontend-dev (Vite on :5173) · typecheck"
 	@echo "Run only ONE of Docker / systemd / 'uv run yttriage run': they share port 8792 and data/."
 
 # ── Docker ──
@@ -85,3 +85,15 @@ ai-status:
 # ── Dev ──
 test:
 	uv run --dev pytest -q tests
+
+# React UI (frontend/) -> frontend/dist on disk, built in a throwaway Node container (no Node needed on the host).
+# The app container mounts frontend/dist, so a browser reload shows the new build: no image rebuild, no restart.
+frontend:
+	$(COMPOSE) run --rm frontend
+
+# Hot-reloading UI on http://localhost:5173 that talks to the running server on :8792 (needs Node on the host)
+frontend-dev:
+	cd frontend && npm install && npm run dev
+
+typecheck:
+	cd frontend && npm run typecheck

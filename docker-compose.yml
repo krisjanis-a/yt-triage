@@ -17,11 +17,26 @@ services:
       - "${YT_TRIAGE_DOCKER_BIND:-127.0.0.1}:${YT_TRIAGE_DOCKER_PORT:-8792}:8792"
     volumes:
       - ${YT_TRIAGE_DOCKER_CONFIG_FILE:-./config.toml}:/app/config.toml:ro
-      # Live source: templates reload on refresh, Python changes need `make restart`.
+      # Everything below lives on disk; the image only holds Python dependencies (rebuild when uv.lock changes).
+      # Python source: changes need `make restart`.
       - ${YT_TRIAGE_DOCKER_SOURCE_DIR:-./yttriage}:/app/yttriage:ro
+      # React UI: frontend/dist (`make frontend`) is served as-is; a browser reload picks up a new build.
+      - ${YT_TRIAGE_DOCKER_FRONTEND_DIR:-./frontend}:/app/frontend:ro
       - ${YT_TRIAGE_DOCKER_DATA_DIR:-./data}:/app/data
     networks:
       - default
+
+  # One-off UI build (`make frontend`): Node in a container, output written to ./frontend/dist on disk.
+  frontend:
+    image: node:24-slim
+    profiles: ["tools"]
+    user: "${YT_TRIAGE_DOCKER_UID:-1000}:${YT_TRIAGE_DOCKER_GID:-1000}"
+    working_dir: /src
+    environment:
+      npm_config_cache: /src/node_modules/.npm-cache
+    volumes:
+      - ./frontend:/src
+    command: ["sh", "-c", "npm ci --no-audit --no-fund && npm run build"]
 
 networks:
   default:

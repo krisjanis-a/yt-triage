@@ -1,0 +1,46 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { createBrowserRouter, RouterProvider } from 'react-router';
+
+import { queryClient } from './api/queries';
+import { Layout } from './components/Layout';
+import { AppPage, AppsPage, OutputPage, OutputsPage } from './pages/Apps';
+import { ChannelsPage } from './pages/Channels';
+import { ChatPage } from './pages/Chat';
+import { CuratePage } from './pages/Curate';
+import { HistoryPage } from './pages/History';
+import { InboxPage } from './pages/Inbox';
+import { PlaylistsPage } from './pages/Playlists';
+import { NotFoundPage, SettingsPage } from './pages/Settings';
+import { VideoPage } from './pages/Video';
+import './styles/global.css';
+
+const router = createBrowserRouter([
+  {
+    Component: Layout,
+    children: [
+      { index: true, Component: InboxPage },
+      { path: 'video/:id', Component: VideoPage },
+      { path: 'channels', Component: ChannelsPage },
+      { path: 'playlists', Component: PlaylistsPage },
+      { path: 'history', Component: HistoryPage },
+      { path: 'apps', Component: AppsPage },
+      { path: 'apps/:name', Component: AppPage },
+      { path: 'curate', Component: CuratePage },
+      { path: 'outputs', Component: OutputsPage },
+      { path: 'outputs/:id', Component: OutputPage },
+      { path: 'chat', Component: ChatPage },
+      { path: 'settings', Component: SettingsPage },
+      { path: '*', Component: NotFoundPage },
+    ],
+  },
+]);
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  </StrictMode>,
+);
