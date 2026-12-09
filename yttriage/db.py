@@ -190,6 +190,12 @@ CREATE TABLE IF NOT EXISTS curate_runs (  -- results of the LLM prompt filter on
     result TEXT NOT NULL DEFAULT '[]',    -- [{"id", "reason"}] for the videos the model said match
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS not_duplicates (  -- same-title pairs you marked as different videos (a < b)
+    a TEXT NOT NULL,
+    b TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (a, b)
+);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

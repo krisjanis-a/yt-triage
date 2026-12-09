@@ -97,6 +97,21 @@ def test_duplicates_channel_and_overview(conn):
     assert ov["channels"][0] == {"channel_id": "UCchan", "title": "Chan", "n": 4, "hours": pytest.approx(5700 / 3600)}
 
 
+def test_duplicates_need_same_channel_or_length_and_can_be_dismissed(conn):
+    add = lambda vid, ch, dur: db.upsert_video(conn, vid, source="WL", position=20, title="Same title",  # noqa: E731
+                                               channel_id=ch, channel_title=ch, duration_s=dur)
+    add("s1", "UCa", 992)   # 16:32
+    add("s2", "UCb", 715)   # 11:55, other channel: a different video
+    conn.commit()
+    assert curate.dup_groups(conn) == {}
+    add("s3", "UCc", 1000)  # mirror of s1: within 10% of its length
+    conn.commit()
+    assert curate.dup_groups(conn) == {"s1": ["s1", "s3"], "s3": ["s1", "s3"]}
+    assert [r["id"] for r in curate.filter_wl(conn, CFG, f(dups=1))[0]] == ["s1", "s3"]
+    assert curate.mark_not_duplicates(conn, ["s3", "s1"]) == 1
+    assert curate.dup_groups(conn) == {} and curate.overview(conn)["dups"] == 0
+
+
 # ── proposals ──
 
 def test_propose_validates_and_skips(conn):

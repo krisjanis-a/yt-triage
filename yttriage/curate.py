@@ -76,11 +76,6 @@ def filter_wl(conn, cfg: dict, f: dict) -> tuple[list[dict], str]:
     if f["cid"]:
         where.append("v.channel_id = ?")
         args.append(f["cid"])
-    if f["dups"]:  # same title saved more than once (re-uploads, mirrors); grouped so the copies sit together
-        where.append(f"""lower(v.title) IN (SELECT lower(v2.title) FROM video_sources s2 JOIN videos v2 ON v2.id=s2.video_id
-                         WHERE s2.source='{db.WATCH_LATER}' AND v2.title NOT IN ({','.join('?' * len(GONE_TITLES))})
-                         GROUP BY lower(v2.title) HAVING count(*) > 1)""")
-        args += GONE_TITLES
     if f["rmin"] is not None:
         where.append("cr.rating >= ?")
         args.append(f["rmin"])
@@ -96,10 +91,13 @@ def filter_wl(conn, cfg: dict, f: dict) -> tuple[list[dict], str]:
     if f["shorter"] is not None:
         where.append("v.duration_s < ?")
         args.append(f["shorter"] * 60)
-    sql = _ROW_SQL + "".join(f" AND {w}" for w in where) + (" ORDER BY lower(v.title), s.position" if f["dups"]
-                                                             else " ORDER BY s.position")
+    sql = _ROW_SQL + "".join(f" AND {w}" for w in where) + " ORDER BY s.position"
     rows = [dict(r) | {"why": []} for r in conn.execute(sql, args)]
     note = ""
+    if f["dups"]:  # same title saved more than once (re-uploads, mirrors); grouped so the copies sit together
+        groups = dup_groups(conn)
+        rows = [r | {"dup_group": groups[r["id"]]} for r in rows if r["id"] in groups]
+        rows.sort(key=lambda r: (r["title"].lower(), r["dup_group"][0], r["position"]))
 
     if f["kw"]:
         terms, kept = _terms(f["kw"]), []
@@ -134,16 +132,72 @@ def filter_wl(conn, cfg: dict, f: dict) -> tuple[list[dict], str]:
                                          f" (similarity {h['similarity']:.2f})" if "similarity" in h else ""))
             rows.append(r)
     if f["dups"]:
-        n = {}
         for r in rows:
-            n[r["title"].lower()] = n.get(r["title"].lower(), 0) + 1
-        for r in rows:
-            r["why"].append(f"same title saved {n[r['title'].lower()]}×")
+            r["why"].append(f"same title saved {len(r['dup_group'])}×")
     for r in rows:
         if r["title"] in GONE_TITLES:
             r["why"].insert(0, "unavailable")
         r["pending"] = [p.split("\x1f") for p in r["pending"].split("\x1e")] if r["pending"] else []
     return rows, note
+
+
+DUP_DURATION_TOLERANCE = 0.10  # re-uploads and mirrors keep their length; a different cut of the same title does not
+
+
+def _alike(a, b) -> bool:
+    """Two same-title videos are copies when they share a channel or their lengths are within the tolerance.
+    An unknown length cannot rule a copy out, so it counts as alike."""
+    if a["channel_id"] and a["channel_id"] == b["channel_id"]:
+        return True
+    da, db_ = a["duration_s"], b["duration_s"]
+    if not da or not db_:
+        return True
+    return abs(da - db_) <= DUP_DURATION_TOLERANCE * max(da, db_)
+
+
+def dup_groups(conn) -> dict[str, list[str]]:
+    """Watch Later videos that look like copies of each other: video id -> sorted ids of its group (2+ videos).
+    Same title (case ignored), alike (see _alike), and not marked as different with mark_not_duplicates."""
+    by_title: dict[str, list] = {}
+    for r in conn.execute(f"""SELECT v.id, v.title, v.channel_id, v.duration_s FROM video_sources s
+                              JOIN videos v ON v.id=s.video_id WHERE s.source='{db.WATCH_LATER}'
+                              AND v.title NOT IN ({','.join('?' * len(GONE_TITLES))})""", GONE_TITLES):
+        by_title.setdefault(r["title"].lower(), []).append(r)
+    cands = [vs for vs in by_title.values() if len(vs) > 1]
+    if not cands:
+        return {}
+    dismissed = {(r[0], r[1]) for r in conn.execute("SELECT a, b FROM not_duplicates")}
+    out = {}
+    for vs in cands:
+        parent = {v["id"]: v["id"] for v in vs}
+
+        def root(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+        for i, a in enumerate(vs):
+            for b in vs[i + 1:]:
+                if tuple(sorted((a["id"], b["id"]))) not in dismissed and _alike(a, b):
+                    parent[root(a["id"])] = root(b["id"])
+        comps: dict[str, list[str]] = {}
+        for v in vs:
+            comps.setdefault(root(v["id"]), []).append(v["id"])
+        for members in comps.values():
+            if len(members) > 1:
+                for m in members:
+                    out[m] = sorted(members)
+    return out
+
+
+def mark_not_duplicates(conn, ids: list[str]) -> int:
+    """Record every pair among ids as different videos, so the duplicate check stops grouping them."""
+    ids = sorted(set(ids))
+    pairs = [(a, b) for i, a in enumerate(ids) for b in ids[i + 1:]]
+    conn.executemany("INSERT OR IGNORE INTO not_duplicates(a, b, created_at) VALUES(?, ?, ?)",
+                     [(a, b, db.now()) for a, b in pairs])
+    conn.commit()
+    return len(pairs)
 
 
 def overview(conn, top: int = 10) -> dict:
@@ -153,10 +207,7 @@ def overview(conn, top: int = 10) -> dict:
         f"""SELECT v.verdict, count(*), sum(v.duration_s) FROM video_sources s JOIN videos v ON v.id=s.video_id
             WHERE s.source='{wl}' AND v.title NOT IN ({','.join('?' * len(GONE_TITLES))}) GROUP BY v.verdict""",
         GONE_TITLES)}
-    dups = conn.execute(f"""SELECT coalesce(sum(n), 0) FROM (SELECT count(*) n FROM video_sources s
-                            JOIN videos v ON v.id=s.video_id WHERE s.source='{wl}'
-                            AND v.title NOT IN ({','.join('?' * len(GONE_TITLES))})
-                            GROUP BY lower(v.title) HAVING count(*) > 1)""", GONE_TITLES).fetchone()[0]
+    dups = len(dup_groups(conn))
     channels = [dict(r) for r in conn.execute(
         f"""SELECT v.channel_id, max(v.channel_title) AS title, count(*) AS n,
                    coalesce(sum(v.duration_s), 0) / 3600.0 AS hours
