@@ -105,7 +105,7 @@ def test_api_help(client):
 def test_help_chat_kind_and_page(client, monkeypatch):
     seen, done = {}, threading.Event()
 
-    def fake_run(conn, cfg, history, on_tool=None, on_text=None, kind="library", page=""):
+    def fake_run(conn, cfg, history, on_tool=None, on_text=None, kind="library", page="", **kw):
         seen.update(kind=kind, page=page)
         done.set()
         return {"reply": "See [ratings](/help#channel-ratings)", "tool_calls": []}

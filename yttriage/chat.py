@@ -7,7 +7,7 @@ import logging
 import threading
 import time
 
-from . import db, helpdocs, llm, runner, tools, usage
+from . import config, db, helpdocs, llm, llm_models, runner, tools, usage
 from .config import load_config
 
 log = logging.getLogger(__name__)
@@ -41,7 +41,7 @@ said), point them to the **Chat** page. Answer in Markdown, usually under 150 wo
 class Mode:
     """What differs between a library and a help conversation."""
 
-    def __init__(self, cfg: dict, kind: str = "library", page: str = ""):
+    def __init__(self, cfg: dict, kind: str = "library", page: str = "", model: str = "", effort: str = ""):
         self.kind = kind if kind in KINDS else "library"
         if self.kind == "help":
             self.system, self.tools, self.effort = HELP_SYSTEM + helpdocs.corpus(), tools.HELP_TOOLS, "low"
@@ -49,14 +49,54 @@ class Mode:
             self.call = tools.call_help_tool
         else:
             self.system, self.tools = SYSTEM, tools.CHAT_TOOLS
-            self.effort = cfg["llm"].get("chat_effort") or "medium"
-            self.model = cfg["llm"]["chat_model"]
+            self.effort = effort or cfg["llm"].get("chat_effort") or "medium"  # model/effort: picked in the chat
+            self.model = model or cfg["llm"]["chat_model"]
             self.call = tools.call_chat_tool
         # changes between messages, so it stays out of the cached prompt
         self.context = f"The user is on the app page {page}." if page else ""
 
 
 KINDS = ("library", "help")
+
+
+def takes_effort(cfg: dict) -> bool:
+    """Whether the provider in effect takes an effort setting (Anthropic; OpenAI's reasoning effort)."""
+    return config.provider_preset(cfg) in config.EDITABLE["llm.chat_effort"]["only"]
+
+
+def label(cfg: dict, mode: Mode) -> str:
+    """Which model answered, for the reply: "model · effort" where the provider takes an effort."""
+    return f"{mode.model} · {mode.effort}" if takes_effort(cfg) else mode.model
+
+
+def choice(cfg: dict, row) -> tuple[str, str]:
+    """A session's model and effort override, ('', '') parts meaning the configured default. A model picked for
+    another provider than the one now in effect is dropped (its name would mean nothing there)."""
+    if not row or not (row["model"] or row["effort"]):
+        return "", ""
+    model = row["model"] if row["provider"] == config.provider_preset(cfg) else ""
+    return model, row["effort"] if takes_effort(cfg) else ""
+
+
+def set_choice(conn, cfg: dict, sid: int, model: str | None, effort: str | None):
+    """Store the chat window's model/effort for a session; '' or None = back to the default. ValueError if invalid."""
+    model = config.validate("llm.chat_model", model) if model else ""
+    effort = config.validate("llm.chat_effort", effort) if effort else ""
+    conn.execute("UPDATE chat_sessions SET model=?, effort=?, provider=? WHERE id=?",
+                 (model, effort, config.provider_preset(cfg), sid))
+    conn.commit()
+
+
+def options(cfg_file: dict, cfg: dict) -> dict:
+    """What the chat window offers: the current provider's models (with a cost tier), the defaults, and the effort
+    levels when the provider takes one. models_error when the list could not be loaded (a typed name still works)."""
+    provider = config.provider_preset(cfg)
+    s = llm_models.status(cfg_file, provider)
+    return {"provider": provider, "default_model": cfg["llm"]["chat_model"],
+            "default_effort": cfg["llm"].get("chat_effort") or "medium",
+            "efforts": list(config.EDITABLE["llm.chat_effort"]["options"]) if takes_effort(cfg) else [],
+            "models": [{**m, "tier": llm_models.cost(cfg, provider, m["id"])["tier"]} for m in s.get("models", [])],
+            "models_error": s.get("models_error") or s.get("reason")}
 
 
 def help_model(cfg: dict) -> str:
@@ -68,15 +108,22 @@ def help_model(cfg: dict) -> str:
 
 
 def run(conn, cfg: dict, history: list[dict], on_tool=None, on_text=None, kind: str = "library",
-        page: str = "") -> dict:
-    """history: [{'role': 'user'|'assistant', 'content': str}]. Returns {'reply', 'tool_calls'}.
+        page: str = "", model: str = "", effort: str = "") -> dict:
+    """history: [{'role': 'user'|'assistant', 'content': str}]. Returns {'reply', 'tool_calls', 'model'}.
+    model/effort: the chat window's choice for a library conversation ('' = [llm] chat_model / chat_effort).
     Live progress: on_tool(name, input) as each tool call starts; on_text(text) with the current step's text so far
     (streamed; it starts again from '' at each model step). kind: library | help; page: the app path it was asked on."""
     on_tool = on_tool or (lambda name, args: None)
-    mode = Mode(cfg, kind, page)
+    mode = Mode(cfg, kind, page, model, effort)
     provider = llm.get(cfg)
     if isinstance(provider, llm.OpenAICompatProvider):
-        return _run_openai(conn, cfg, provider, history, on_tool, on_text, mode)
+        out = _run_openai(conn, cfg, provider, history, on_tool, on_text, mode)
+    else:
+        out = _run_anthropic(cfg, provider, history, on_tool, on_text, mode, conn)
+    return {**out, "model": label(cfg, mode)}
+
+
+def _run_anthropic(cfg: dict, provider, history: list[dict], on_tool, on_text, mode: Mode, conn) -> dict:
     messages = [{"role": m["role"], "content": m["content"]} for m in history if m.get("content")]
     system = [{"type": "text", "text": mode.system, "cache_control": {"type": "ephemeral"}}]
     if mode.context:
@@ -206,10 +253,10 @@ def create_session(conn, first_message: str, kind: str = "library") -> int:
     return sid
 
 
-def _add_message(conn, sid: int, role: str, content: str, calls: list | None = None):
+def _add_message(conn, sid: int, role: str, content: str, calls: list | None = None, model: str = ""):
     t = db.now()
-    conn.execute("INSERT INTO chat_messages(session_id, role, content, tools, created_at) VALUES(?, ?, ?, ?, ?)",
-                 (sid, role, content, json.dumps(calls or [], default=str), t))
+    conn.execute("INSERT INTO chat_messages(session_id, role, content, tools, model, created_at) "
+                 "VALUES(?, ?, ?, ?, ?, ?)", (sid, role, content, json.dumps(calls or [], default=str), model, t))
     conn.execute("UPDATE chat_sessions SET updated_at=? WHERE id=?", (t, sid))
     conn.commit()
 
@@ -232,16 +279,20 @@ def start(conn, sid: int, text: str, page: str = "") -> bool:
         try:
             history = [dict(r) for r in c.execute(
                 "SELECT role, content FROM chat_messages WHERE session_id=? ORDER BY id", (sid,))]
-            kind = (c.execute("SELECT kind FROM chat_sessions WHERE id=?", (sid,)).fetchone() or ["library"])[0]
+            row = c.execute("SELECT kind, model, effort, provider FROM chat_sessions WHERE id=?", (sid,)).fetchone()
+            kind = row["kind"] if row else "library"
             try:
+                cfg = load_config()
+                model, effort = choice(cfg, row) if kind == "library" else ("", "")
                 with usage.tag(feature="help" if kind == "help" else "chat", ref=f"chat:{sid}"):
-                    out = run(c, load_config(), history,
+                    out = run(c, cfg, history,
                               on_tool=lambda name, args: state["tools"].append({"name": name, "input": args}),
-                              on_text=lambda text: state.__setitem__("text", text), kind=kind, page=page)
+                              on_text=lambda text: state.__setitem__("text", text), kind=kind, page=page,
+                              model=model, effort=effort)
             except Exception as e:  # noqa: BLE001 - the error becomes the reply
                 log.exception("chat failed")
                 out = {"reply": f"Error: {runner._message(e)}", "tool_calls": state["tools"]}
-            _add_message(c, sid, "assistant", out["reply"], out["tool_calls"])
+            _add_message(c, sid, "assistant", out["reply"], out["tool_calls"], out.get("model", ""))
         except Exception:  # noqa: BLE001 - e.g. the session was deleted mid-reply
             log.exception("chat reply for session %s not saved", sid)
         finally:

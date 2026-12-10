@@ -107,7 +107,8 @@ def test_chat_uses_responses_with_reasoning_and_tools(cfg, monkeypatch):
     live = []
     out = chat.run(None, cfg, [{"role": "user", "content": "suggest a video"}], on_text=live.append)
 
-    assert out == {"reply": "Try this one.", "tool_calls": [{"name": "search_videos", "input": {"query": "life"}}]}
+    assert out == {"reply": "Try this one.", "tool_calls": [{"name": "search_videos", "input": {"query": "life"}}],
+                   "model": "gpt-x · high"}
     assert live[-1] == "Try this one."
     first, second = bodies
     assert first["reasoning"] == {"effort": "high"} and first["store"] is False

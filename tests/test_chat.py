@@ -179,3 +179,55 @@ def test_prompt_refresh_reports_ai_off(client, monkeypatch):
     monkeypatch.setattr("yttriage.api.chat.load_config", lambda: {"llm": {}})
     r = client.post("/api/chats/prompts")
     assert r.status_code == 409 and "switched off" in r.json()["detail"]
+
+
+def _wait_done(sid):
+    for _ in range(100):
+        if sid not in chat.ACTIVE:
+            return
+        threading.Event().wait(0.02)
+
+
+def test_chat_model_and_effort_override(client, monkeypatch):
+    """The chat window's model/effort are stored per chat, reach the run, and the reply records who answered."""
+    from yttriage import config
+    cfg = {"llm": {**config.DEFAULTS["llm"]}}
+    monkeypatch.setattr(chat, "load_config", lambda: cfg)
+    monkeypatch.setattr("yttriage.api.chat.load_config", lambda overrides=True: cfg)
+    seen = []
+
+    def fake_run(conn, cfg_, history, model="", effort="", **kw):
+        seen.append((model, effort))
+        return {"reply": "ok", "tool_calls": [], "model": f"{model or 'default'} · {effort or 'default'}"}
+
+    monkeypatch.setattr(chat, "run", fake_run)
+    sid = client.post("/api/chats", json={"text": "hi", "model": "claude-sonnet-5-5", "effort": "high"}).json()["id"]
+    _wait_done(sid)
+    d = client.get(f"/api/chats/{sid}").json()
+    assert seen[-1] == ("claude-sonnet-5-5", "high")
+    assert (d["model"], d["effort"]) == ("claude-sonnet-5-5", "high")
+    assert d["messages"][1]["model"] == "claude-sonnet-5-5 · high"
+
+    assert client.post(f"/api/chats/{sid}/options", json={"model": "", "effort": "max!"}).status_code == 400
+    assert client.post(f"/api/chats/{sid}/options", json={"model": "", "effort": "low"}).json() == {"ok": True}
+    client.post(f"/api/chats/{sid}/messages", json={"text": "again"})
+    _wait_done(sid)
+    assert seen[-1] == ("", "low")
+
+    # picked for Anthropic: dropped once the provider is Ollama, which also takes no effort
+    client.post(f"/api/chats/{sid}/options", json={"model": "claude-haiku-5-5", "effort": "high"})
+    cfg["llm"]["provider"] = "ollama"
+    client.post(f"/api/chats/{sid}/messages", json={"text": "local"})
+    _wait_done(sid)
+    assert seen[-1] == ("", "")
+    assert client.get(f"/api/chats/{sid}").json()["model"] == ""
+
+
+def test_mode_uses_override_for_library_only():
+    from yttriage import config
+    cfg = {"llm": {**config.DEFAULTS["llm"]}}
+    m = chat.Mode(cfg, "library", model="x-model", effort="high")
+    assert (m.model, m.effort) == ("x-model", "high")
+    assert chat.Mode(cfg, "library").model == cfg["llm"]["chat_model"]
+    h = chat.Mode(cfg, "help", model="x-model", effort="high")
+    assert (h.model, h.effort) == (chat.help_model(cfg), "low")

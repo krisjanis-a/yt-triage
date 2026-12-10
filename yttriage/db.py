@@ -210,6 +210,9 @@ CREATE TABLE IF NOT EXISTS chat_sessions (  -- chat conversations: Chat page (li
     id INTEGER PRIMARY KEY,
     title TEXT NOT NULL,
     kind TEXT NOT NULL DEFAULT 'library', -- library | help
+    model TEXT NOT NULL DEFAULT '',       -- chosen in the chat window; '' = [llm] chat_model
+    effort TEXT NOT NULL DEFAULT '',      -- chosen in the chat window; '' = [llm] chat_effort
+    provider TEXT NOT NULL DEFAULT '',    -- the provider preset model was picked for; another one ignores it
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -219,6 +222,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     role TEXT NOT NULL,                   -- user | assistant
     content TEXT NOT NULL,
     tools TEXT NOT NULL DEFAULT '[]',     -- [{"name", "input"}] the assistant called for this reply
+    model TEXT NOT NULL DEFAULT '',       -- assistant: the model (and effort) that answered, e.g. "claude-opus-5-5 · high"
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_messages_session ON chat_messages (session_id, id);
@@ -331,6 +335,13 @@ def _migrate(conn):
         conn.commit()
     if "kind" not in {r["name"] for r in conn.execute("PRAGMA table_info(chat_sessions)")}:
         conn.execute("ALTER TABLE chat_sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'library'")
+        conn.commit()
+    if "model" not in {r["name"] for r in conn.execute("PRAGMA table_info(chat_sessions)")}:
+        for col in ("model", "effort", "provider"):
+            conn.execute(f"ALTER TABLE chat_sessions ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+        conn.commit()
+    if "model" not in {r["name"] for r in conn.execute("PRAGMA table_info(chat_messages)")}:
+        conn.execute("ALTER TABLE chat_messages ADD COLUMN model TEXT NOT NULL DEFAULT ''")
         conn.commit()
     pcols = {r["name"] for r in conn.execute("PRAGMA table_info(pending_changes)")}
     if "step" not in pcols:

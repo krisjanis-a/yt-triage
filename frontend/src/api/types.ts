@@ -552,12 +552,25 @@ export interface ChatMessage {
   content: string;
   html: string;
   tools: ChatToolCall[];
+  model: string;  // assistant: the model (and effort) that answered, e.g. "claude-opus-5-5 · high"; '' before this was kept
 }
 
 export interface ChatDetail {
   id: number;
   title: string;
   updated_at: string;
+  model: string;   // the chat window's choice for the next reply; '' = the configured chat model
+  effort: string;  // '' = the configured chat effort
   messages: ChatMessage[];
   running: { elapsed: number; tools: ChatToolCall[]; html: string } | null;  // html: the reply streamed so far
+}
+
+/** GET /api/chats/options: what the chat window's model and effort pickers offer. */
+export interface ChatOptions {
+  provider: string;
+  default_model: string;
+  default_effort: string;
+  efforts: string[];  // empty: the provider takes no effort setting
+  models: { id: string; label: string; tier: 'low' | 'mid' | 'high' | 'free' }[];
+  models_error: string | null;
 }

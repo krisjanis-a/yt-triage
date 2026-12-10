@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
 
 import { get, post } from '../api/client';
 import { keys, queryClient } from '../api/queries';
-import type { ChatDetail, ChatPrompt, ChatPrompts, ChatSession, ChatToolCall } from '../api/types';
+import type { ChatDetail, ChatOptions, ChatPrompt, ChatPrompts, ChatSession, ChatToolCall } from '../api/types';
 import { Icon, type IconName } from '../components/Icon';
 import { ErrorBox, Spinner, useTitle } from '../components/ui';
 import { confirm } from '../lib/dialog';
@@ -90,6 +90,9 @@ export function ChatPage() {
 
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  // model and effort for a chat not started yet; a started chat keeps its own on the server
+  const [draft, setDraft] = useState<Choice>({ model: '', effort: '' });
+  const choice: Choice = id === null ? draft : { model: data?.model ?? '', effort: data?.effort ?? '' };
   const busy = sending || !!running;
 
   // a reply just finished: the list's order and running dots change
@@ -111,7 +114,7 @@ export function ChatPage() {
     setSending(true);
     try {
       if (id === null) {
-        const r = await post<{ id: number }>('/api/chats', { text: q });
+        const r = await post<{ id: number }>('/api/chats', { text: q, ...draft });
         navigate(`/chat/${r.id}`, { replace: true });
       } else {
         await post(`/api/chats/${id}/messages`, { text: q });
@@ -124,6 +127,21 @@ export function ChatPage() {
     } finally {
       setSending(false);
     }
+  };
+
+  const choose = async (c: Choice) => {
+    if (id === null) {
+      setDraft(c);
+      return;
+    }
+    const key = keys.chat(id);
+    queryClient.setQueryData<ChatDetail>(key, (d) => (d ? { ...d, ...c } : d));
+    try {
+      await post(`/api/chats/${id}/options`, c);
+    } catch (err) {
+      toast((err as Error).message, { type: 'error', title: "Couldn't change the model" });
+    }
+    void queryClient.invalidateQueries({ queryKey: key });
   };
 
   const remove = async () => {
@@ -141,7 +159,8 @@ export function ChatPage() {
 
   const composer = (
     <Composer value={text} onChange={setText} onSend={() => void send(text)} busy={busy} disabled={!aiOn}
-      autoFocus placeholder={id === null ? 'Ask anything about your library…' : 'Ask a follow-up…'} />
+      autoFocus placeholder={id === null ? 'Ask anything about your library…' : 'Ask a follow-up…'}
+      options={<ModelPicker value={choice} onChange={(c) => void choose(c)} disabled={id !== null && !data} />} />
   );
 
   return (
@@ -204,6 +223,7 @@ export function ChatPage() {
                       )}
                       <div className="md" dangerouslySetInnerHTML={{ __html: m.html }} />
                       <div className="msg-acts">
+                        {m.model && <span className="by" title="The model that wrote this answer">{m.model}</span>}
                         <button type="button" className="ghost small" title="Copy as Markdown"
                           onClick={() => void navigator.clipboard.writeText(m.content)
                             .then(() => toast('Copied', { type: 'success', ms: 1500 }))}>
@@ -244,8 +264,42 @@ function AiOff() {
   return <p className="muted small ai-off"><b>AI is switched off.</b> Turn it on in the top bar to chat.</p>;
 }
 
+type Choice = { model: string; effort: string };  // '' = the default from Settings → Configure
+
+const TIER: Record<string, string> = { low: '$', mid: '$$', high: '$$$', free: 'free' };
+
+/** Model and effort for this conversation's next replies. Only the current provider's models: the provider itself
+ *  is chosen in Settings → Configure. Effort is hidden where the provider takes none (Ollama, other servers). */
+function ModelPicker({ value, onChange, disabled }: { value: Choice; onChange: (c: Choice) => void; disabled?: boolean }) {
+  const q = useQuery({ queryKey: ['chat-options'], queryFn: () => get<ChatOptions>('/api/chats/options'), staleTime: 300000 });
+  const o = q.data;
+  if (!o) return null;
+  const models = o.models.some((m) => m.id === value.model) || !value.model
+    ? o.models : [{ id: value.model, label: value.model, tier: 'mid' as const }, ...o.models];
+  return (
+    <span className="opts" data-tour="chat.model">
+      <select aria-label="Model" value={value.model} disabled={disabled}
+        title={o.models_error ?? 'The model for the next answers in this chat'}
+        onChange={(e) => onChange({ ...value, model: e.target.value })}>
+        <option value="">Default ({o.default_model})</option>
+        {models.filter((m) => m.id !== o.default_model).map((m) => (
+          <option key={m.id} value={m.id}>{m.label}{TIER[m.tier] ? ` · ${TIER[m.tier]}` : ''}</option>
+        ))}
+      </select>
+      {!!o.efforts.length && (
+        <select aria-label="Effort" value={value.effort} disabled={disabled}
+          title="How long the model thinks before answering: higher is better at multi-step questions, slower and dearer"
+          onChange={(e) => onChange({ ...value, effort: e.target.value })}>
+          <option value="">Effort: default ({o.default_effort})</option>
+          {o.efforts.map((x) => <option key={x} value={x}>Effort: {x}</option>)}
+        </select>
+      )}
+    </span>
+  );
+}
+
 /** Rounded input that grows with the text; Enter sends, Shift+Enter adds a line. */
-function Composer({ value, onChange, onSend, busy, disabled, placeholder, autoFocus }: {
+function Composer({ value, onChange, onSend, busy, disabled, placeholder, autoFocus, options }: {
   value: string;
   onChange: (v: string) => void;
   onSend: () => void;
@@ -253,6 +307,7 @@ function Composer({ value, onChange, onSend, busy, disabled, placeholder, autoFo
   disabled: boolean;
   placeholder: string;
   autoFocus?: boolean;
+  options?: ReactNode;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -278,7 +333,10 @@ function Composer({ value, onChange, onSend, busy, disabled, placeholder, autoFo
       <button className="send" disabled={busy || disabled || !value.trim()} title="Send (Enter)" aria-label="Send">
         {busy ? <Spinner /> : <Icon name="send" />}
       </button>
-      <span className="hint">Enter to send · Shift + Enter for a new line</span>
+      <div className="row2">
+        {options}
+        <span className="hint">Enter to send · Shift + Enter for a new line</span>
+      </div>
     </form>
   );
 }

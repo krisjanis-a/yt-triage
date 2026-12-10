@@ -54,14 +54,30 @@ def new_prompts():
         raise HTTPException(409 if isinstance(e, llm.LLMDisabled) else 502, runner._message(e)) from e
 
 
+@router.get("/chats/options")
+def chat_options():
+    """The model and effort choices for the chat window (the current provider's models)."""
+    return chat_mod.options(load_config(overrides=False), load_config())
+
+
+def _set_choice(c, sid: int, body: dict):
+    try:
+        chat_mod.set_choice(c, load_config(), sid, body.get("model"), body.get("effort"))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
 @router.post("/chats")
 def new_chat(body: dict = Body(...)):
+    """{"text", "kind"?, "page"?, "model"?, "effort"?}: model/effort are the chat window's choice ('' = default)."""
     text = _text(body)
     kind = body.get("kind") or "library"
     if kind not in chat_mod.KINDS:
         raise HTTPException(400, "kind must be library or help")
     with conn() as c:
         sid = chat_mod.create_session(c, text, kind)
+        if body.get("model") or body.get("effort"):
+            _set_choice(c, sid, body)
         chat_mod.start(c, sid, text, _page(body))
     return {"id": sid}
 
@@ -69,11 +85,13 @@ def new_chat(body: dict = Body(...)):
 @router.get("/chats/{sid}")
 def get_chat(sid: int):
     with conn() as c:
-        s = c.execute("SELECT id, title, kind, updated_at FROM chat_sessions WHERE id=?", (sid,)).fetchone()
+        s = c.execute("SELECT id, title, kind, updated_at, model, effort, provider FROM chat_sessions WHERE id=?",
+                      (sid,)).fetchone()
         if s is None:
             raise HTTPException(404, "No such chat")
-        msgs = rows(c.execute("SELECT id, role, content, tools FROM chat_messages WHERE session_id=? ORDER BY id",
-                              (sid,)))
+        msgs = rows(c.execute("SELECT id, role, content, tools, model FROM chat_messages WHERE session_id=? "
+                              "ORDER BY id", (sid,)))
+    model, effort = chat_mod.choice(load_config(), s)
     for m in msgs:
         m["tools"] = json_list(m["tools"])
         m["html"] = render_md(m["content"]) if m["role"] == "assistant" else ""
@@ -82,7 +100,18 @@ def get_chat(sid: int):
     if active:
         running = {"elapsed": round(time.time() - active["started"]), "tools": list(active["tools"]),
                    "html": render_md(active["text"])}
-    return {**dict(s), "messages": msgs, "running": running}
+    out = {k: s[k] for k in ("id", "title", "kind", "updated_at")}
+    return {**out, "model": model, "effort": effort, "messages": msgs, "running": running}
+
+
+@router.post("/chats/{sid}/options")
+def set_options(sid: int, body: dict = Body(...)):
+    """{"model", "effort"}: the chat window's choice for this conversation's next replies; '' = the default."""
+    with conn() as c:
+        if c.execute("SELECT 1 FROM chat_sessions WHERE id=?", (sid,)).fetchone() is None:
+            raise HTTPException(404, "No such chat")
+        _set_choice(c, sid, body)
+    return {"ok": True}
 
 
 @router.post("/chats/{sid}/messages")

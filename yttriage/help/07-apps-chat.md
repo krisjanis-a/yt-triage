@@ -27,6 +27,17 @@ approve. It cannot change YouTube or browse the web.
 Conversations are kept, grouped by day on the right; answers run on the server, so you can leave the page while it
 works. **Copy** under an answer copies it as Markdown; the bin icon deletes the chat.
 
+## Can I use a different model in one chat?
+<!-- id: chat-model; pages: /chat /chat/ -->
+Yes. Under the message box, pick a **model** and an **effort** for this conversation. They apply from your next
+message on and stay with the chat; **Default** follows **Settings → Configure** (*Chat model*, *Chat effort*).
+Higher effort is better at multi-step questions but slower and dearer; `$`, `$$`, `$$$` hint at the model's price.
+
+The list shows the current AI provider's models only; switch the provider in **Settings → Configure**. A chat whose
+model belongs to another provider goes back to the default. Effort is hidden for Ollama and other OpenAI-compatible
+servers, which don't take it. Each answer shows the model that wrote it next to **Copy**. If a model refuses the
+effort setting, the answer says so: pick another effort or model.
+
 ## Where do the suggested questions on the Chat page come from?
 <!-- id: chat-suggestions; pages: /chat -->
 A new chat shows a few questions tailored to your library: your playlists, frequent topics, Watch Later and history.

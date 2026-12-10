@@ -125,7 +125,7 @@ export const CHAPTERS: Chapter[] = [
     }],
   },
   {
-    id: 'ai', title: 'Apps & chat', version: 1,
+    id: 'ai', title: 'Apps & chat', version: 2,
     summary: 'Mini-apps, saved documents and the library chat.',
     segments: [
       {
@@ -140,6 +140,8 @@ export const CHAPTERS: Chapter[] = [
         steps: [
           { anchor: 'chat.ask', title: 'Chat about your library', side: 'top',
             body: 'Ask what to watch, what was said in a video, or for a plan. It reads your library only and can propose Watch Later changes for you to approve.' },
+          { anchor: 'chat.model', title: 'Model and effort', side: 'top', optional: true,
+            body: 'Pick another model or effort for this chat. Default follows Settings → Configure.' },
         ],
       },
     ],
