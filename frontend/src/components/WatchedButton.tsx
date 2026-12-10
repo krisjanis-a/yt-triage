@@ -40,7 +40,7 @@ export function WatchedButton({ watched, pct, onToggle, onPct }: {
   const label = watched ? `✓ Watched${pct !== null ? ` ${pct}%` : ''}` : 'Watched';
 
   return (
-    <span className="watched-ctl" ref={ref} onClick={(e) => e.stopPropagation()}>
+    <span className={`watched-ctl${onToggle ? ' split' : ''}`} ref={ref} onClick={(e) => e.stopPropagation()}>
       <button type="button" className={`ghost ${watched ? 'cur' : ''}`}
         onClick={onToggle ?? (() => setOpen(!open))}
         title={onToggle
@@ -49,7 +49,7 @@ export function WatchedButton({ watched, pct, onToggle, onPct }: {
         {label}
       </button>
       {onToggle && (
-        <button type="button" className={`ghost caret ${open ? 'cur' : ''}`} aria-expanded={open}
+        <button type="button" className={`ghost caret ${open || watched ? 'cur' : ''}`} aria-expanded={open}
           aria-label="How much did you watch?" title="How much did you watch? (also marks it watched)"
           onClick={() => setOpen(!open)}>▾</button>
       )}
