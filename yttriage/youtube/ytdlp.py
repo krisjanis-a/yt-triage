@@ -1,10 +1,12 @@
 """yt-dlp wrappers. Only metadata is extracted, nothing is downloaded.
 Cookies (Netscape cookies.txt) are needed for Watch Later and private playlists. Note that yt-dlp writes refreshed
 cookies back to the same file when it closes."""
+import contextvars
 import logging
 from pathlib import Path
 
 import yt_dlp
+from yt_dlp.extractor.youtube import _tab
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +47,64 @@ def playlist(url: str, cookies: Path | None, limit: int | None = None) -> dict:
             "view_count": e.get("view_count"),
         })
     return {"id": info.get("id") or "", "title": info.get("title") or "", "entries": entries}
+
+
+# YouTube's red progress bar (how far you got) on feed items. yt-dlp parses each item's lockup view model but drops
+# the bar, so its parser is wrapped once to note {video id: percent} while a progress-collecting call is running in
+# this thread. If YouTube or yt-dlp change the structure, nothing is noted and the sync works as before.
+_progress: contextvars.ContextVar[dict | None] = contextvars.ContextVar("yt_progress", default=None)
+
+
+def _find_start_percent(o, depth: int = 0):
+    if depth > 12:
+        return None
+    if isinstance(o, dict):
+        bar = o.get("thumbnailOverlayProgressBarViewModel")
+        if isinstance(bar, dict) and isinstance(bar.get("startPercent"), (int, float)):
+            return int(bar["startPercent"])
+        items = o.values()
+    elif isinstance(o, list):
+        items = o
+    else:
+        return None
+    for v in items:
+        if (p := _find_start_percent(v, depth + 1)) is not None:
+            return p
+    return None
+
+
+def lockup_progress(view_model: dict) -> int | None:
+    """The progress bar percent (0-100) of one lockupViewModel, None without a bar."""
+    p = _find_start_percent(view_model.get("contentImage") or {})
+    return None if p is None else min(100, max(0, p))
+
+
+_orig_lockup = getattr(getattr(_tab, "YoutubeTabBaseInfoExtractor", None), "_extract_lockup_view_model", None)
+if _orig_lockup is not None:
+    def _lockup_with_progress(self, view_model):
+        found = _progress.get()
+        if found is not None and isinstance(view_model, dict) and view_model.get("contentId"):
+            try:
+                if (p := lockup_progress(view_model)) is not None:
+                    found[view_model["contentId"]] = p
+            except Exception:  # never break the listing over the bar
+                log.debug("progress bar not readable", exc_info=True)
+        return _orig_lockup(self, view_model)
+
+    _tab.YoutubeTabBaseInfoExtractor._extract_lockup_view_model = _lockup_with_progress
+
+
+def playlist_with_progress(url: str, cookies: Path | None, limit: int | None = None) -> dict:
+    """playlist() plus 'progress': {video id: percent watched per YouTube's progress bar} for the listed entries."""
+    found: dict = {}
+    token = _progress.set(found)
+    try:
+        out = playlist(url, cookies, limit)
+    finally:
+        _progress.reset(token)
+    ids = {e["id"] for e in out["entries"]}
+    out["progress"] = {k: v for k, v in found.items() if k in ids}
+    return out
 
 
 def video(video_id: str, cookies: Path | None = None) -> dict:

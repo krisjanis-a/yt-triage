@@ -121,7 +121,7 @@ def test_notes_endpoint_returns_one_videos_comment(client):
 
 @pytest.fixture
 def assume_full(monkeypatch):
-    """Watch time tests assume the default 100 %, whatever the local config.toml says."""
+    """Watch time tests assume 100 %, whatever the local config.toml says."""
     real = history.load_config
 
     def cfg():
@@ -160,7 +160,8 @@ def test_watch_time_uses_length_times_percent_and_assumes_the_rest(client, assum
     tc, _ = client
     w = tc.get("/api/history").json()["watch"]
     # ok1: 600 s, watched twice, unknown % -> 100 %; sub1 has no length -> not counted
-    assert w == {"s": 1200, "entries": 3, "known": 0, "no_length": 1, "assumed_pct": 100, "max_s": 14400}
+    assert w == {"s": 1200, "entries": 3, "known": 0, "no_length": 1, "assumed_pct": 100, "max_s": 14400,
+                 "assume": {"mode": "config", "pct": 100, "config_pct": 100, "n": 0}}
     tc.post("/api/history/ok1/progress", json={"watched_pct": 25})
     d = tc.get("/api/history").json()
     assert d["watch"]["s"] == 300 and d["watch"]["known"] == 2
@@ -222,3 +223,88 @@ def test_settings_overview_counts_watch_time(tmp_path):
     assert o["history_7d"] == 2
     assert o["watch"]["h7"] == pytest.approx(1.25) and o["watch"]["known_30d"] == 1  # 1 h + 50 % of 30 min
     assert o["daily"][-1]["hours"] == pytest.approx(1.25)
+
+
+# ── YouTube's progress bar from the history sync ──
+
+def test_lockup_progress_reads_the_bar():
+    from yttriage.youtube import ytdlp
+    vm = {"contentId": "x", "contentImage": {"thumbnailViewModel": {"overlays": [
+        {"thumbnailBottomOverlayViewModel": {"progressBar": {
+            "thumbnailOverlayProgressBarViewModel": {"startPercent": 64}}}}]}}}
+    assert ytdlp.lockup_progress(vm) == 64
+    assert ytdlp.lockup_progress({"contentId": "x", "contentImage": {}}) is None  # no bar: unknown, not 0
+    assert ytdlp.lockup_progress({"contentId": "x"}) is None
+
+
+def test_progress_hook_is_installed():
+    """Guards against a yt-dlp update renaming the parser: then no progress is read (the sync still works)."""
+    from yt_dlp.extractor.youtube import _tab
+    assert _tab.YoutubeTabBaseInfoExtractor._extract_lockup_view_model.__name__ == "_lockup_with_progress"
+
+
+def test_sync_stores_progress_and_watch_time_prefers_your_percent(tmp_path, monkeypatch):
+    from yttriage import core
+    from yttriage.api import settings
+    from yttriage.config import load_config
+    from yttriage.youtube import ytdlp
+    cookies = tmp_path / "cookies.txt"
+    cookies.write_text("x\tLOGIN_INFO\ty\n")
+    monkeypatch.setattr(core, "cookies_path", lambda cfg: cookies)
+    monkeypatch.setattr(core, "youtube_api_key", lambda: "")
+    entries = [{"id": i, "title": i.upper(), "channel_id": "", "channel_title": ""} for i in ("p1", "p2", "p3")]
+    monkeypatch.setattr(ytdlp, "playlist_with_progress",
+                        lambda *a, **k: {"entries": entries, "progress": {"p1": 40, "p2": 100}})
+    c = db.connect(tmp_path / "p.db")
+    out = core.sync_watch_history(c, {"youtube": {"cookies_file": str(cookies)}})
+    assert out["progress"] == 2
+    assert dict(c.execute("SELECT video_id, pct FROM history_progress").fetchall()) == {"p1": 40, "p2": 100}
+    for vid in ("p1", "p2", "p3"):
+        c.execute("INSERT INTO history_meta(video_id, available, duration_s, fetched_at) VALUES(?, 1, 3600, 'x')", (vid,))
+    db.upsert_video(c, "p2", source="history", title="P2", duration_s=3600)
+    c.execute("UPDATE videos SET watched_pct=10 WHERE id='p2'")  # your own percent beats YouTube's 100
+    c.commit()
+    cfg = load_config()
+    cfg["general"]["assume_watched_pct"] = 50
+    cfg["general"]["max_watch_hours"] = 4
+    w = settings._overview(c, cfg)["watch"]
+    assert w["h7"] == pytest.approx(0.4 + 0.1 + 0.5)  # p1 YouTube 40 %, p2 yours 10 %, p3 assumed 50 %
+    assert w["known_30d"] == 2
+    monkeypatch.setattr(ytdlp, "playlist_with_progress",  # a later sync updates the bar
+                        lambda *a, **k: {"entries": entries, "progress": {"p1": 90}})
+    core.sync_watch_history(c, {"youtube": {"cookies_file": str(cookies)}})
+    assert c.execute("SELECT pct FROM history_progress WHERE video_id='p1'").fetchone()[0] == 90
+
+
+def test_assume_modes(tmp_path):
+    from yttriage import core
+    c = db.connect(tmp_path / "a.db")
+    cfg = {"general": {"assume_watched_pct": 70}}
+    assert core.assume_info(c, cfg) == {"mode": "config", "pct": 70, "config_pct": 70, "n": 0}  # unset = config
+    assert core.assume_info(c, {"general": {}})["pct"] == 100  # config.toml without a value
+    for mode, want in (("full", 100), ("average", 100), ("median", 100)):  # no known percents yet -> 100
+        db.set_setting(c, "assume_mode", mode)
+        assert core.assume_info(c, cfg)["pct"] == want
+    db.upsert_video(c, "m1", source="sub", title="M")
+    c.execute("UPDATE videos SET watched_pct=10 WHERE id='m1'")
+    c.executemany("INSERT INTO history_progress(video_id, pct, seen_at) VALUES(?, ?, 'x')",
+                  [("m1", 90), ("y1", 30), ("y2", 100)])  # m1: your 10 % beats YouTube's 90
+    db.set_setting(c, "assume_mode", "average")
+    assert core.assume_info(c, cfg) == {"mode": "average", "pct": 47, "config_pct": 70, "n": 3}  # (10+30+100)/3
+    db.set_setting(c, "assume_mode", "median")
+    assert core.assume_info(c, cfg)["pct"] == 30
+    db.set_setting(c, "assume_mode", "config")
+    assert core.assume_info(c, cfg)["pct"] == 70
+
+
+def test_watch_assume_endpoint(tmp_path, monkeypatch):
+    from yttriage.api import settings
+    path = tmp_path / "e.db"
+    db.connect(path).close()
+    monkeypatch.setattr(runner, "conn", lambda: db.connect(path))
+    monkeypatch.setattr(settings, "conn", lambda: db.connect(path))
+    app = FastAPI()
+    app.include_router(settings.router, prefix="/api")
+    tc = TestClient(app)
+    assert tc.post("/api/settings/watch-assume", json={"mode": "full"}).json()["pct"] == 100
+    assert tc.post("/api/settings/watch-assume", json={"mode": "bogus"}).status_code == 400

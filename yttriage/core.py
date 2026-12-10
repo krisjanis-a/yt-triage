@@ -5,6 +5,7 @@ import io
 import json
 import logging
 import re
+import statistics
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 
@@ -256,7 +257,8 @@ def sync_watch_history(conn, cfg: dict, limit: int | None = 1000) -> dict:
     if "\tLOGIN_INFO\t" not in cookies.read_text(errors="replace"):  # yt-dlp's login check for the history feed
         raise RuntimeError("The cookies file has no LOGIN_INFO cookie, which history needs (Watch Later works without "
                            "it). Re-export cookies from a logged-in private window (README → Cookies), or import Takeout.")
-    entries = ytdlp.playlist(ytdlp.HISTORY_URL, cookies, limit=limit)["entries"]
+    listing = ytdlp.playlist_with_progress(ytdlp.HISTORY_URL, cookies, limit=limit)
+    entries = listing["entries"]
     if not entries:
         raise RuntimeError("History came back empty: cookies expired/not logged in, or history is paused")
     added = 0
@@ -266,9 +268,14 @@ def sync_watch_history(conn, cfg: dict, limit: int | None = 1000) -> dict:
         added += conn.execute("""INSERT OR IGNORE INTO watch_history(video_id, watched_at, title, channel_id,
                                  channel_title, origin, imported_at) VALUES(?, '', ?, ?, ?, 'ytdlp', ?)""",
                               (e["id"], e["title"], e["channel_id"], e["channel_title"], db.now())).rowcount
+    progress = listing.get("progress") or {}
+    stamp = db.now()
+    conn.executemany("""INSERT INTO history_progress(video_id, pct, seen_at) VALUES(?, ?, ?)
+                        ON CONFLICT(video_id) DO UPDATE SET pct=excluded.pct, seen_at=excluded.seen_at""",
+                     [(vid, pct, stamp) for vid, pct in progress.items()])
     marked = _mark_watched(conn)
     conn.commit()
-    out = {"history": len(entries), "new": added, "marked_watched": marked}
+    out = {"history": len(entries), "new": added, "marked_watched": marked, "progress": len(progress)}
     if youtube_api_key():  # details (incl. the channel yt-dlp doesn't give) for this sync's videos only
         out["enrich"] = enrich_history(conn, cfg, ids=[e["id"] for e in entries])
     else:
@@ -387,12 +394,43 @@ def history_stats(conn) -> dict:
 HISTORY_AVAILABLE_SQL = "(h.title<>'' AND h.title NOT LIKE 'https://%' AND coalesce(hm.available, 1)=1)"
 
 
-def assumed_pct(cfg: dict) -> int:
-    """How much of a watched video counts toward watch time when you didn't say (config, 1-100)."""
+def config_assumed_pct(cfg: dict) -> int:
+    """`assume_watched_pct` from config.toml (1-100); 100 when it isn't set or isn't a number."""
     try:
         return min(100, max(1, int(cfg["general"].get("assume_watched_pct", 100))))
     except (TypeError, ValueError):
         return 100
+
+
+ASSUME_MODES = ("full", "config", "average", "median")  # the app setting; unset = config
+
+
+def known_pcts(conn) -> list[int]:
+    """One known percent per video: your own, else YouTube's progress bar (WATCHED_PCT_SQL)."""
+    return [r[0] for r in conn.execute(
+        f"""SELECT {WATCHED_PCT_SQL} FROM (SELECT id AS vid FROM videos WHERE watched_pct IS NOT NULL
+                                          UNION SELECT video_id FROM history_progress) k
+            LEFT JOIN videos v ON v.id=k.vid LEFT JOIN history_progress hp ON hp.video_id=k.vid""")]
+
+
+def assume_info(conn, cfg: dict) -> dict:
+    """The percent watches without a known one count as, and why. The app setting (`assume_mode`) decides:
+    full = 100 %; config = config.toml's `assume_watched_pct` (100 if unset); average / median of the known
+    percents (100 while there are none). Unset = config. Computed per request, so a switch applies at once."""
+    mode = db.get_setting(conn, "assume_mode", "")
+    mode = mode if mode in ASSUME_MODES else "config"
+    cfg_pct = config_assumed_pct(cfg)
+    vals = known_pcts(conn) if mode in ("average", "median") else []
+    if mode == "full":
+        pct = 100
+    elif mode == "config":
+        pct = cfg_pct
+    elif not vals:
+        pct = 100
+    else:
+        x = statistics.fmean(vals) if mode == "average" else statistics.median(vals)
+        pct = min(100, max(1, round(x)))
+    return {"mode": mode, "pct": pct, "config_pct": cfg_pct, "n": len(vals)}
 
 
 def max_watch_s(cfg: dict) -> int:
@@ -403,11 +441,17 @@ def max_watch_s(cfg: dict) -> int:
         return 4 * 3600
 
 
-def watch_secs_sql(cfg: dict) -> str:
-    """Estimated seconds watched for one row of `videos v` LEFT JOIN `history_meta hm` (either may be NULL):
-    length (capped at max_watch_hours) x your watched % (or the assumed one). 0 when the length is unknown."""
+# how much of a video you watched, if known: your own percent first, else YouTube's progress bar (history sync).
+# Needs `videos v` and `history_progress hp` (both LEFT JOINed, either may be NULL).
+WATCHED_PCT_SQL = "coalesce(v.watched_pct, hp.pct)"
+
+
+def watch_secs_sql(cfg: dict, assumed: int) -> str:
+    """Estimated seconds watched for one row of `videos v`, `history_meta hm` and `history_progress hp` (all may be
+    NULL): length (capped at max_watch_hours) x the known percent (WATCHED_PCT_SQL) or `assumed` (assume_info).
+    0 when the length is unknown."""
     return (f"(min(coalesce(v.duration_s, hm.duration_s, 0), {max_watch_s(cfg)}) "
-            f"* coalesce(v.watched_pct, {assumed_pct(cfg)}) / 100.0)")
+            f"* coalesce({WATCHED_PCT_SQL}, {int(assumed)}) / 100.0)")
 
 
 def track_history_video(conn, vid: str) -> bool:

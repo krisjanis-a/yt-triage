@@ -229,3 +229,7 @@ dialog.comment-dlg textarea { display:block; width:100%; box-sizing:border-box; 
 .watched-pop .pct-own { display:flex; gap:6px; }
 .watched-pop .pct-own input { width:90px; }
 .watched-pop > button.small { align-self:flex-start; font-size:12px; }
+
+/* the "Unknown counts as" switch (Settings → Watch time, History) */
+.assume-select { display:inline-flex; align-items:center; gap:6px; }
+.assume-select select { font-size:12px; padding:2px 4px; }

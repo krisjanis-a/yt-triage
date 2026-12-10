@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { post, upload } from '../api/client';
 import { keys, queryClient, useHistory } from '../api/queries';
 import type { HistoryData, HistoryDay, HistoryRow, HistoryRows, WatchTotals } from '../api/types';
+import { AssumeSelect } from '../components/AssumeSelect';
 import { CommentButton } from '../components/CommentBox';
 import { LayoutToggle } from '../components/LayoutToggle';
 import { VideoRatingSelect } from '../components/RatingSelect';
@@ -21,9 +22,9 @@ export const hm = (s: number) => {
   const m = Math.round(s / 60);
   return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
 };
-/** One row's estimated seconds: length (capped) x your % (or the assumed one), once per listed watch. */
+/** One row's estimated seconds: length (capped) x your % (else YouTube's, else the assumed one), once per listed watch. */
 const rowSecs = (r: HistoryRow, w: WatchTotals) =>
-  Math.min(r.duration_s ?? 0, w.max_s) * ((r.watched_pct ?? w.assumed_pct) / 100);
+  Math.min(r.duration_s ?? 0, w.max_s) * ((r.watched_pct ?? r.yt_pct ?? w.assumed_pct) / 100);
 
 const MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -191,10 +192,11 @@ function WatchTime({ w, filtered }: { w: WatchTotals; filtered: boolean }) {
   const exact = Math.round((100 * w.known) / w.entries);
   return (
     <p className="muted small watch-time"
-      title={`Length × how much you watched. Watches without a percent count as ${w.assumed_pct}% (set it with Watched on a video); one watch counts at most ${Math.round(w.max_s / 360) / 10} h. Re-watches count again.`}>
+      title={`Length × how much you watched. Your own percent (Watched on a video) counts first, then YouTube's progress bar from the history sync; watches with neither count as ${w.assumed_pct}%; one watch counts at most ${Math.round(w.max_s / 360) / 10} h. Re-watches count again.`}>
       ≈ <b>{hm(w.s)}</b> watched{filtered ? ' in this view' : ' in total'} · estimated
-      {' '}({w.known ? `${exact < 1 ? '<1' : exact}% with your own percent` : `unknown amounts count as ${w.assumed_pct}%`}
+      {' '}({w.known ? `${exact < 1 ? '<1' : exact}% with a real percent` : `unknown amounts count as ${w.assumed_pct}%`}
       {w.no_length ? `; ${num(w.no_length)} without a known length not counted` : ''})
+      {' '}<AssumeSelect a={w.assume} />
     </p>
   );
 }
@@ -301,7 +303,9 @@ function HistoryItem({ r, url }: { r: HistoryRow; url: ReturnType<typeof makeUrl
       {videoLink(<>
         <img loading="lazy" src={ytThumb(r.video_id)} alt="" />
         {r.duration_s ? <span className="len">{dur(r.duration_s)}</span> : null}
-        {pct !== null && <span className="bar-s" style={{ width: `${pct}%` }} title={`Watched ${pct}%`} />}
+        {pct !== null ? <span className="bar-s" style={{ width: `${pct}%` }} title={`Watched ${pct}%`} />
+          : r.yt_pct ? <span className="bar-s" style={{ width: `${r.yt_pct}%` }} title={`Watched ${r.yt_pct}% (YouTube's progress bar)`} />
+          : null}
       </>, 'thumb')}
       <div className="body">
         <h3>{videoLink(r.title)}</h3>

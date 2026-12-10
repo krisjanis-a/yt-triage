@@ -1,4 +1,6 @@
 # Copy to config.toml. Secrets (API keys) go in .env, not here.
+# Models, polling, triage rules and similar can also be changed in the app (Settings → Configure): those changes
+# are stored in the database and win over this file until you press Reset there. This file is never written by the app.
 
 [general]
 host = "127.0.0.1"
@@ -6,7 +8,8 @@ port = 8792
 db_path = "data/yttriage.db"
 poll_interval_minutes = 120   # how often subscriptions are checked for new videos
 max_age_days = 14             # ignore subscription videos older than this (first poll of a channel)
-assume_watched_pct = 100      # watch time: how much of a watched video counts when you didn't say (old history too)
+assume_watched_pct = 100      # watch time: what a watch without a known percent counts as, when the app's
+                              # Assumed setting (Settings → Activity → Watch time) is on "config.toml" (its default)
 max_watch_hours = 4           # watch time: one watch counts at most this long (24/7 live streams report years)
 
 [youtube]

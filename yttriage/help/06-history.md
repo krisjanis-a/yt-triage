@@ -8,7 +8,7 @@ Two sources, use either or both (under **Sources & indexing** on the History pag
 - **Google Takeout** (full history with exact times): takeout.google.com → YouTube → History as **JSON**. Import
   the `.zip` or `watch-history.json`. Re-importing is safe.
 - **Sync recent history** (about the last 1,000, no exact times): uses the cookies file. Synced entries show
-  "seen <date>", the time the sync first saw them.
+  "seen <date>", the time the sync first saw them. It also reads how far you got in each (YouTube's progress bar).
 
 History is not added to the triage queue, so it costs nothing. Videos already in yt-triage get marked watched.
 
@@ -28,10 +28,18 @@ the list show active filters; ✕ clears one.
 
 ## How is watch time estimated?
 <!-- id: watch-time; pages: /history /settings -->
-For every watch: the video's length × how much of it you watched. Set the percent with **▾** next to **Watched**
-(or **✓ Watched** on a History row). YouTube doesn't say how much you watched, so watches without your own percent,
-including all older history, count as **100%**; change that with `assume_watched_pct` in `config.toml`. One watch
-counts at most 4 hours (`max_watch_hours`), because 24/7 live streams report years as their length. Re-watches
+For every watch: the video's length × how much of it you watched. The percent comes from, in this order:
+1. your own, set with **▾** next to **Watched** (or **✓ Watched** on a History row);
+2. YouTube's red progress bar, which **Sync recent history** reads for your recent history (the thin bar on the thumbnail);
+3. otherwise what you pick in **Unknown counts as** (on **Settings → Activity → Watch time** and above the History
+   list; one setting, it applies at once):
+   - **100%**: every such watch counts in full;
+   - **config.toml** (the default): `assume_watched_pct` from `config.toml` or **Settings → Configure**, 100% if it isn't set;
+   - **Average** / **Median** of the known percents (yours and YouTube's), 100% while there are none.
+
+   Takeout has no progress, so older history always uses this.
+
+One watch counts at most 4 hours (`max_watch_hours`), because 24/7 live streams report years as their length. Re-watches
 count again. Videos without a known length (look up details first) are left out and the line above the list says
 how many. It is shown with ≈: above the History list, per day, in the timeline (**Hours**) and on **Settings**
 (**Watched** tile and **Watch time** in the activity chart).

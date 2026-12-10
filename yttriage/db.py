@@ -162,6 +162,11 @@ CREATE TABLE IF NOT EXISTS history_meta (  -- Data API details for history video
     view_count INTEGER,
     fetched_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS history_progress (  -- YouTube's own progress bar per history video, read by the history sync
+    video_id TEXT PRIMARY KEY,
+    pct INTEGER NOT NULL CHECK (pct BETWEEN 0 AND 100),  -- how far you got the last time (YouTube's resume point)
+    seen_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS history_embeddings (  -- one vector per history video for meaning search (embed.py)
     video_id TEXT PRIMARY KEY,
     model TEXT NOT NULL,

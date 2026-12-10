@@ -89,7 +89,8 @@ def _summary(r) -> tuple[str, str | None]:
                          "(unusually many). Check the Channels page.")
     if "marked_watched" in r:
         parts.append(f"History: {_plural(r['history'], 'entry')}, {r['new']} new, "
-                     f"{r['marked_watched']} tracked videos marked watched")
+                     f"{r['marked_watched']} tracked videos marked watched"
+                     + (f", {r['progress']} with YouTube's progress" if "progress" in r else ""))
     if "history_enriched" in r:
         parts.append(f"History details: {r['history_enriched']:,} looked up, {r['unavailable']:,} unavailable, "
                      f"{r['remaining']:,} left")

@@ -95,8 +95,9 @@ def history(q: str = "", channel: str = "", start: str = "", end: str = "", orde
         if d1:
             dates.append((f"{H_AT} < ?", [_utc_midnight(d1 + timedelta(days=1))]))
         FROM = ("FROM watch_history h LEFT JOIN history_meta hm ON hm.video_id=h.video_id "
-                "LEFT JOIN videos v ON v.id=h.video_id")
-        secs = core.watch_secs_sql(cfg)  # estimated seconds watched per history entry
+                "LEFT JOIN videos v ON v.id=h.video_id LEFT JOIN history_progress hp ON hp.video_id=h.video_id")
+        assume = core.assume_info(c, cfg)
+        secs = core.watch_secs_sql(cfg, assume["pct"])  # estimated seconds watched per history entry
 
         def where(parts):
             return " AND ".join(["1=1", *(p for p, _ in parts)]), [a for _, xs in parts for a in xs]
@@ -160,14 +161,14 @@ def history(q: str = "", channel: str = "", start: str = "", end: str = "", orde
         if not rows_only:  # estimated watch time of everything listed (re-watches count again)
             watch = dict(c.execute(
                 f"""{cte}SELECT coalesce(sum({secs}), 0) AS s, count(*) AS entries,
-                       coalesce(sum(v.watched_pct IS NOT NULL), 0) AS known,
+                       coalesce(sum({core.WATCHED_PCT_SQL} IS NOT NULL), 0) AS known,
                        coalesce(sum(coalesce(v.duration_s, hm.duration_s) IS NULL), 0) AS no_length
                     {FROM} {join} WHERE {w}""", args).fetchone())
-            watch["assumed_pct"] = core.assumed_pct(cfg)
+            watch["assumed_pct"], watch["assume"] = assume["pct"], assume
             watch["max_s"] = core.max_watch_s(cfg)
         sel = f"""{cte}SELECT h.video_id, max(h.title) AS title, max(h.channel_id) AS channel_id,
                    max(h.channel_title) AS channel_title, max({H_AT}) AS at, max(h.watched_at<>'') AS exact,
-                   count(*) AS times, v.id IS NOT NULL AS tracked, v.verdict, v.score, v.user_rating, v.watched_pct,
+                   count(*) AS times, v.id IS NOT NULL AS tracked, v.verdict, v.score, v.user_rating, v.watched_pct, hp.pct AS yt_pct,
                    coalesce(v.duration_s, hm.duration_s) AS duration_s, hm.available
             {FROM} {join} WHERE {w} GROUP BY h.video_id"""
         if hits is not None:  # meaning: rank in Python by similarity (or by date if asked), then page

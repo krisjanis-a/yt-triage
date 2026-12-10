@@ -168,9 +168,16 @@ export interface HistoryRow {
   score: number | null;
   user_rating: number | null;
   watched_pct: number | null;
+  /** YouTube's own progress bar (0-100) from the last history sync; null = not seen. Your watched_pct wins. */
+  yt_pct: number | null;
   duration_s: number | null;
   available: number | null;
 }
+
+export type AssumeMode = 'full' | 'config' | 'average' | 'median';
+/** what watches without a known percent count as: the app setting, the percent in effect, config.toml's value and
+ *  how many known percents average/median were taken over */
+export interface AssumeInfo { mode: AssumeMode; pct: number; config_pct: number; n: number }
 
 export interface WatchTotals {
   s: number;
@@ -178,6 +185,7 @@ export interface WatchTotals {
   known: number;
   no_length: number;
   assumed_pct: number;
+  assume: AssumeInfo;
   /** one watch counts at most this many seconds (live streams report years) */
   max_s: number;
 }
@@ -212,7 +220,7 @@ export interface HistoryData extends HistoryRows {
   years: { y: number; months: number; n: number; h: number }[];
   peak: number;
   peak_h: number;
-  /** estimated watch time of everything listed: s seconds over `entries` watches, `known` of them with your %,
+  /** estimated watch time of everything listed: s seconds over `entries` watches, `known` of them with a real % (yours or YouTube's),
    *  `no_length` without a known length (not counted) */
   watch: WatchTotals;
   top: { channel_id: string; title: string; n: number }[];
@@ -351,6 +359,28 @@ export interface SettingsData {
   auto_triage: boolean;
   runs: RunRow[];
   overview: SettingsOverview;
+  config_overrides: number;  // how many config.toml values the app overrides
+}
+
+/** One config.toml key the app can override (Settings → Configuration). */
+export interface ConfigField {
+  key: string;  // "section.key"
+  label: string;
+  help?: string;
+  unit?: string;
+  type: 'int' | 'float' | 'bool' | 'str' | 'choice' | 'list';
+  options?: string[];
+  min?: number;
+  max?: number;
+  optional?: boolean;
+  value: ConfigValue;  // in effect
+  file_value: ConfigValue;  // config.toml (or the built-in default)
+  overridden: boolean;
+}
+export type ConfigValue = string | number | boolean | string[];
+export interface ConfigData {
+  groups: { title: string; fields: ConfigField[] }[];
+  file: string;
 }
 
 export type ProfileBucket = 'watch' | 'summary' | 'skip';
@@ -395,7 +425,7 @@ export interface SettingsOverview {
   transcripts: number;
   history: number;
   history_7d: number;
-  watch: { h7: number; h30: number; known_30d: number; entries_30d: number; assumed_pct: number };
+  watch: { h7: number; h30: number; known_30d: number; entries_30d: number; assumed_pct: number; assume: AssumeInfo };
   changes_done: number;
   changes_open: number;
   ai: { d30: UsageTotal; today: UsageTotal; all: UsageTotal };

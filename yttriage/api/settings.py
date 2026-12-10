@@ -1,9 +1,11 @@
-"""Settings: overview stats, the interest profile, configuration status and recent runs."""
+"""Settings: overview stats, the interest profile, configuration (status and app overrides) and recent runs."""
+import copy
+import json
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Body, HTTPException
 
-from .. import core, db, llm, profile_suggest, runner, usage
+from .. import config, core, db, llm, profile_suggest, runner, usage
 from ..config import cookies_path, load_config, youtube_api_key
 from .deps import conn, nav_counts, rows
 
@@ -18,17 +20,19 @@ def _overview(c, cfg: dict) -> dict:
     days = 30
     start = (datetime.now() - timedelta(days=days - 1)).date().isoformat()
     # watches per local day: watch history (yt-dlp entries have no timestamp, so their import time stands in) plus
-    # videos you marked watched here that aren't in the history (yet); seconds = length x watched % (or the assumed %)
-    secs = core.watch_secs_sql(cfg)
+    # videos you marked watched here that aren't in the history (yet); seconds = length x watched % (yours, else
+    # YouTube's progress bar, else the assumed %)
+    assume = core.assume_info(c, cfg)
+    secs, known_sql = core.watch_secs_sql(cfg, assume["pct"]), f"{core.WATCHED_PCT_SQL} IS NOT NULL"
     per_day = c.execute(
         f"""SELECT d, count(*), sum(s), sum(known) FROM (
-              SELECT date(coalesce(nullif(h.watched_at, ''), h.imported_at), 'localtime') d, {secs} s,
-                     v.watched_pct IS NOT NULL known
+              SELECT date(coalesce(nullif(h.watched_at, ''), h.imported_at), 'localtime') d, {secs} s, {known_sql} known
               FROM watch_history h LEFT JOIN history_meta hm ON hm.video_id=h.video_id
-                   LEFT JOIN videos v ON v.id=h.video_id
+                   LEFT JOIN videos v ON v.id=h.video_id LEFT JOIN history_progress hp ON hp.video_id=h.video_id
               UNION ALL
-              SELECT date(v.watched_at, 'localtime') d, {secs} s, v.watched_pct IS NOT NULL known
+              SELECT date(v.watched_at, 'localtime') d, {secs} s, {known_sql} known
               FROM videos v LEFT JOIN history_meta hm ON hm.video_id=v.id
+                   LEFT JOIN history_progress hp ON hp.video_id=v.id
               WHERE v.watched_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM watch_history w WHERE w.video_id=v.id))
             WHERE d >= ? GROUP BY d""", (start,)).fetchall()
     viewed = {r[0]: r[1] for r in per_day}
@@ -56,7 +60,7 @@ def _overview(c, cfg: dict) -> dict:
         "history_7d": sum(viewed.get(d, 0) for d in day_list[-7:]),
         "watch": {"h7": sum(watch_s.get(d, 0) for d in day_list[-7:]) / 3600,
                   "h30": sum(watch_s.values()) / 3600, "known_30d": known, "entries_30d": sum(viewed.values()),
-                  "assumed_pct": core.assumed_pct(cfg)},
+                  "assumed_pct": assume["pct"], "assume": assume},
         "changes_done": one("SELECT count(*) FROM pending_changes WHERE status='done'"),
         "changes_open": one("SELECT count(*) FROM pending_changes WHERE status IN ('proposed', 'approved')"),
         "ai": {"d30": u["totals"]["d30"], "today": u["totals"]["today"], "all": u["totals"]["all"]},
@@ -77,11 +81,12 @@ def get_settings():
         suggestions = len(profile_suggest.load(c)["items"])
         runs = rows(c.execute(f"SELECT {RUN_COLS} FROM runs ORDER BY id DESC LIMIT 15"))
         overview = _overview(c, cfg)
+        overrides = len(config.parse_overrides(db.get_setting(c, config.OVERRIDE_KEY)))
     return {"profile": profile, "profile_suggestions": suggestions, "has_api_key": bool(youtube_api_key()),
             "has_cookies": cookies_path(cfg) is not None, "cookies_file": cfg["youtube"]["cookies_file"],
             "llm": {k: cfg["llm"].get(k) for k in ("provider", "triage_model", "triage_effort", "summary_model")},
             "poll_interval_minutes": cfg["general"]["poll_interval_minutes"], "auto_triage": bool(cfg["triage"]["auto"]),
-            "runs": runs, "overview": overview}
+            "runs": runs, "overview": overview, "config_overrides": overrides}
 
 
 @router.get("/settings/runs")
@@ -91,6 +96,65 @@ def get_runs(kind: str = "", limit: int = 200):
         return {"runs": rows(c.execute(f"SELECT {RUN_COLS} FROM runs {where} ORDER BY id DESC LIMIT ?",
                                        (*args, min(max(limit, 1), 1000)))),
                 "kinds": [r[0] for r in c.execute("SELECT DISTINCT kind FROM runs ORDER BY 1")]}
+
+
+@router.post("/settings/watch-assume")
+def set_watch_assume(body: dict = Body(...)):
+    """How watches without a known percent count: full (100 %), config (config.toml), average or median."""
+    mode = body.get("mode")
+    if mode not in core.ASSUME_MODES:
+        raise HTTPException(400, f"mode must be one of {', '.join(core.ASSUME_MODES)}")
+    with conn() as c:
+        db.set_setting(c, "assume_mode", mode)
+        return core.assume_info(c, load_config())
+
+
+def _config_view(c) -> dict:
+    """Every key the app can change: its value in effect, config.toml's value and whether the app overrides it."""
+    file_cfg = load_config(overrides=False)
+    stored = config.parse_overrides(db.get_setting(c, config.OVERRIDE_KEY))
+    effective = config.apply_overrides(copy.deepcopy(file_cfg), stored)
+    groups: dict[str, list] = {}
+    for key, spec in config.EDITABLE.items():
+        section, name = key.split(".", 1)
+        file_value = file_cfg[section].get(name, "")
+        groups.setdefault(config.SECTION_TITLES[section], []).append({
+            "key": key, **spec, "value": effective[section].get(name, ""), "file_value": file_value,
+            "overridden": key in stored and effective[section].get(name, "") != file_value})
+    return {"groups": [{"title": t, "fields": f} for t, f in groups.items()], "file": str(config.CONFIG_PATH)}
+
+
+@router.get("/settings/config")
+def get_config():
+    with conn() as c:
+        return _config_view(c)
+
+
+@router.post("/settings/config")
+def save_config(body: dict = Body(...)):
+    """{"values": {"section.key": value | null}}: null, or config.toml's own value, removes the override."""
+    values = body.get("values")
+    if not isinstance(values, dict):
+        raise HTTPException(400, "values must be an object")
+    file_cfg = load_config(overrides=False)
+    with conn() as c:
+        stored = config.parse_overrides(db.get_setting(c, config.OVERRIDE_KEY))
+        for key, value in values.items():
+            if value is None:
+                stored.pop(key, None)
+                continue
+            try:
+                v = config.validate(key, value)
+            except ValueError as e:
+                raise HTTPException(400, str(e)) from None
+            section, name = key.split(".", 1)
+            if v == file_cfg[section].get(name, ""):
+                stored.pop(key, None)
+            else:
+                stored[key] = v
+        stored = {k: v for k, v in stored.items() if k in config.EDITABLE}  # drop keys no longer editable
+        db.set_setting(c, config.OVERRIDE_KEY, json.dumps(stored))
+        return _config_view(c)
 
 
 @router.post("/settings/profile")

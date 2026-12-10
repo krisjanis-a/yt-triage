@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 
 import { useRuns, useSettings } from '../api/queries';
 import type { RunRow, SettingsData, SettingsOverview } from '../api/types';
+import { AssumeSelect } from '../components/AssumeSelect';
 import { Async, useTitle } from '../components/ui';
 import { ago, localdate, localtime, num } from '../lib/format';
 import '../styles/settings.css';
@@ -86,7 +87,7 @@ function Kpis({ o }: { o: SettingsOverview }) {
       <Kpi label="Channels" value={num(o.channels)} ring={pct(o.rated_channels, o.channels)} ringTitle="rated"
         sub={<>{num(o.rated_channels)} rated · {num(o.playlists)} playlists</>} />
       <Kpi label="Watched" value={num(o.history)} tone="accent" icon="◷"
-        sub={<span title={`Estimated: length × how much you watched; watches without a percent count as ${o.watch.assumed_pct}%`}>
+        sub={<span title={`Estimated: length × how much you watched (yours, else YouTube's progress bar); watches with neither count as ${o.watch.assumed_pct}%`}>
           <b className="up">+{num(o.history_7d)}</b> · ≈ {o.watch.h7.toFixed(1)} h in the last 7 days</span>} />
       <Kpi label="AI spend · 30 days" value={usd(o.ai.d30.cost)} tone="summary" icon="$"
         sub={<>{num(o.ai.d30.calls)} calls · today {usd(o.ai.today.cost)}</>} />
@@ -220,6 +221,16 @@ function ActivityPanel({ o }: { o: SettingsOverview }) {
         <div><span className="muted small">Daily average</span><b>{s === 'cost' ? usd(avg) : s === 'hours' ? `${avg.toFixed(1)} h` : avg.toFixed(1)}</b></div>
         <div><span className="muted small">Peak</span><b>{SERIES[s].fmt(vals[peakI] ?? 0)}</b>
           {vals[peakI] ? <span className="muted small"> on {label(o.daily[peakI].day)}</span> : null}</div>
+        {s === 'hours' && (
+          <div title={`${num(o.watch.known_30d)} of ${num(o.watch.entries_30d)} watches have a real percent (yours, or YouTube's progress bar from the history sync); the rest count as ${o.watch.assumed_pct}%`}>
+            <span className="muted small">Measured</span>
+            <b>{o.watch.entries_30d ? `${Math.round((100 * o.watch.known_30d) / o.watch.entries_30d)}%` : '–'}</b>
+            <span className="muted small">rest ≈ {o.watch.assumed_pct}%</span>
+          </div>
+        )}
+        {s === 'hours' && (
+          <div className="assume-cell"><AssumeSelect a={o.watch.assume} /></div>
+        )}
       </div>
       <div className="bars-wrap" onMouseLeave={() => setHover(null)}>
         <svg className="bars" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
@@ -387,7 +398,7 @@ function ConnectionsCard({ d }: { d: SettingsData }) {
     ['Polling', true, <>every {d.poll_interval_minutes} min · auto-triage {d.auto_triage ? 'on' : 'off'}</>],
   ];
   return (
-    <SectCard title="Connections & schedule">
+    <SectCard title="Connections & schedule" to="/settings/config" cta="Configure">
       <ul className="conn">
         {rows.map(([k, ok, v]) => (
           <li key={k}>
@@ -397,7 +408,11 @@ function ConnectionsCard({ d }: { d: SettingsData }) {
           </li>
         ))}
       </ul>
-      <p className="muted small">Read-only here: change these in <code>config.toml</code> and <code>.env</code>.</p>
+      <p className="muted small">
+        Models, polling and triage rules: <b>Configure</b>
+        {d.config_overrides ? ` (${d.config_overrides} changed in the app)` : ''}. The rest is in <code>config.toml</code>,
+        keys in <code>.env</code>.
+      </p>
     </SectCard>
   );
 }

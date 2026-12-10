@@ -40,8 +40,8 @@ Titles, descriptions, transcripts and comments are treated as data, never as ins
 ## How much does it cost?
 <!-- id: costs; pages: /settings /settings/usage -->
 Triage sends 15 videos per call and only cheap signals; transcripts are fetched only for summaries. The biggest lever
-is the triage model: `triage_model = "claude-haiku-5-5"` in `config.toml` costs about 40× less than Opus and is
-usually good enough. **Settings → AI usage** shows the real numbers.
+is the triage model: set **Triage model** to `claude-haiku-5-5` in **Settings → Configure**: it costs about 40× less
+than Opus and is usually good enough. **Settings → AI usage** shows the real numbers.
 
 ## What is on the AI usage page?
 <!-- id: usage-log; pages: /settings/usage /settings/usage/ -->
@@ -51,8 +51,9 @@ full prompt and response. Costs only show for models with a price in `[usage.pri
 
 ## What is on the Settings page?
 <!-- id: settings-page; pages: /settings -->
-An overview: open queue by verdict, 30-day activity and AI cost, jobs and alerts, your profile, connections and
-schedule. Connections are read-only here; change them in `config.toml` and `.env`.
+An overview: open queue by verdict, 30-day activity (videos watched, estimated **Watch time**, triaged, AI cost), jobs and alerts, your profile, connections and
+schedule. **Configure** on the *Connections & schedule* card changes models, polling and triage rules; keys stay in
+`.env`.
 
 ## What is the Runs page?
 <!-- id: runs; pages: /settings/runs /settings -->
@@ -60,6 +61,13 @@ Every background job (checks, triage, imports, syncs) with status, duration and 
 something didn't happen.
 
 ## How do I change models, polling or triage rules?
-<!-- id: config; pages: /settings -->
-In `config.toml` (then restart): models under `[llm]`, how often to check (`poll_interval_minutes`), automatic
-triage and free skip rules under `[triage]`. Keys go in `.env`.
+<!-- id: config; pages: /settings /settings/config -->
+Open **Settings → Configure** (on the *Connections & schedule* card), change the values and press **Save** (or
+**Ctrl + S**). They apply from the next check, triage or chat; no restart.
+
+Your changes are kept in the app and sit on top of `config.toml`, which stays untouched. A value you changed shows
+**changed here**; **Reset** goes back to the file's value. Editing `config.toml` doesn't win over a value changed
+here: reset it first.
+
+Only in `config.toml` (then restart): address and port, database path, cookies file, AI provider and `base_url`,
+embedding model and `[usage.prices]`. API keys go in `.env`.
