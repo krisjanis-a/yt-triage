@@ -231,3 +231,20 @@ def test_mode_uses_override_for_library_only():
     assert chat.Mode(cfg, "library").model == cfg["llm"]["chat_model"]
     h = chat.Mode(cfg, "help", model="x-model", effort="high")
     assert (h.model, h.effort) == (chat.help_model(cfg), "low")
+
+
+def test_app_links_point_to_library_pages(tmp_path):
+    from yttriage.api.deps import app_links, render_md
+    c = db.connect(tmp_path / "a.db")
+    ch = "UC" + "a" * 22
+    db.upsert_video(c, "abcdefghijk", title="Known", channel_id=ch)
+    c.commit()
+    md = ("[Known](https://youtu.be/abcdefghijk?t=42) [App](/video/abcdefghijk) [Gone](https://youtu.be/zzzzzzzzzzz) "
+          f"[Chan](/channel/{ch}) [Help](/help#chat)")
+    out = app_links(c, render_md(md))
+    assert out.count('href="/video/abcdefghijk"') == 2
+    assert 'href="https://youtu.be/abcdefghijk?t=42" class="yt-link"' in out  # timestamp kept on the YouTube link
+    assert 'href="https://youtu.be/abcdefghijk" class="yt-link"' in out
+    assert '<a href="https://youtu.be/zzzzzzzzzzz"' in out and "/video/zzzzzzzzzzz" not in out  # not in library
+    assert f'href="/channel/{ch}"' in out and f"youtube.com/channel/{ch}" in out
+    assert 'href="/help#chat"' in out

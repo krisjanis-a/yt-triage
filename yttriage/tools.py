@@ -16,7 +16,7 @@ TRANSCRIPT_LIMIT = 60000  # characters returned per call
 
 
 def _row(r) -> dict[str, Any]:
-    d = {"id": r["id"], "title": r["title"], "channel": r["channel_title"],
+    d = {"id": r["id"], "title": r["title"], "channel": r["channel_title"], "channel_id": r["channel_id"],
          "published": (r["published_at"] or "")[:10], "url": f"https://youtu.be/{r['id']}"}
     if r["duration_s"]:
         d["minutes"] = round(r["duration_s"] / 60, 1)

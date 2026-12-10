@@ -6,7 +6,7 @@ from fastapi import APIRouter, Body, HTTPException
 
 from .. import chat as chat_mod, chat_prompts, llm, runner
 from ..config import load_config
-from .deps import conn, json_list, render_md, rows
+from .deps import app_links, conn, json_list, render_md, rows
 
 router = APIRouter(tags=["chat"])
 
@@ -91,15 +91,15 @@ def get_chat(sid: int):
             raise HTTPException(404, "No such chat")
         msgs = rows(c.execute("SELECT id, role, content, tools, model FROM chat_messages WHERE session_id=? "
                               "ORDER BY id", (sid,)))
+        for m in msgs:
+            m["tools"] = json_list(m["tools"])
+            m["html"] = app_links(c, render_md(m["content"])) if m["role"] == "assistant" else ""
+        active = chat_mod.ACTIVE.get(sid)
+        running = None
+        if active:
+            running = {"elapsed": round(time.time() - active["started"]), "tools": list(active["tools"]),
+                       "html": app_links(c, render_md(active["text"]))}
     model, effort = chat_mod.choice(load_config(), s)
-    for m in msgs:
-        m["tools"] = json_list(m["tools"])
-        m["html"] = render_md(m["content"]) if m["role"] == "assistant" else ""
-    active = chat_mod.ACTIVE.get(sid)
-    running = None
-    if active:
-        running = {"elapsed": round(time.time() - active["started"]), "tools": list(active["tools"]),
-                   "html": render_md(active["text"])}
     out = {k: s[k] for k in ("id", "title", "kind", "updated_at")}
     return {**out, "model": model, "effort": effort, "messages": msgs, "running": running}
 

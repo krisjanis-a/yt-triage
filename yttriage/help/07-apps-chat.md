@@ -24,6 +24,9 @@ sound design in Watch Later*, *make a 4-week plan from my drawing playlist*. It 
 reads videos, transcripts and summaries, saves documents to Outputs and can propose Watch Later changes for you to
 approve. It cannot change YouTube or browse the web.
 
+Videos and channels in an answer link to their page in the app, so you can check the summary, verdict and rating
+first; the small **↗** beside each opens it on YouTube.
+
 Conversations are kept, grouped by day on the right; answers run on the server, so you can leave the page while it
 works. **Copy** under an answer copies it as Markdown; the bin icon deletes the chat.
 

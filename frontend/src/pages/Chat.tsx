@@ -7,6 +7,7 @@ import { get, post } from '../api/client';
 import { keys, queryClient } from '../api/queries';
 import type { ChatDetail, ChatOptions, ChatPrompt, ChatPrompts, ChatSession, ChatToolCall } from '../api/types';
 import { Icon, type IconName } from '../components/Icon';
+import { HelpHtml } from '../guidance/HelpHtml';
 import { ErrorBox, Spinner, useTitle } from '../components/ui';
 import { confirm } from '../lib/dialog';
 import { agoUnix } from '../lib/format';
@@ -221,7 +222,7 @@ export function ChatPage() {
                           <ul>{m.tools.map((t, i) => <li key={i}>{toolLabel(t)}</li>)}</ul>
                         </details>
                       )}
-                      <div className="md" dangerouslySetInnerHTML={{ __html: m.html }} />
+                      <HelpHtml html={m.html} />
                       <div className="msg-acts">
                         {m.model && <span className="by" title="The model that wrote this answer">{m.model}</span>}
                         <button type="button" className="ghost small" title="Copy as Markdown"
@@ -242,7 +243,7 @@ export function ChatPage() {
                         {running?.tools.length ? toolLabel(running.tools[running.tools.length - 1]) : 'Thinking'}
                         {!!running && <span className="muted"> · {running.elapsed}s</span>}
                       </div>
-                      {running?.html && <div className="md" dangerouslySetInnerHTML={{ __html: running.html }} />}
+                      {running?.html && <HelpHtml html={running.html} />}
                     </div>
                   </div>
                 )}

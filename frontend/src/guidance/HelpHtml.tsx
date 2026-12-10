@@ -1,7 +1,8 @@
 import type { MouseEvent } from 'react';
 import { useNavigate } from 'react-router';
 
-/** Help Markdown rendered on the server (sanitized). Links inside the app (/help#…, /settings…) use the client router. */
+/** Markdown rendered on the server (sanitized): help and chat answers. Links inside the app (/help#…, /video/…) use
+ *  the client router. */
 export function HelpHtml({ html, onNavigate }: { html: string; onNavigate?: () => void }) {
   const navigate = useNavigate();
   const click = (e: MouseEvent) => {

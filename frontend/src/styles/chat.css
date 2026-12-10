@@ -43,6 +43,8 @@
   .msg .md { line-height:1.6; }
   .msg .md > :first-child { margin-top:0; } .msg .md > :last-child { margin-bottom:0; }
   .msg .md pre { overflow-x:auto; }
+  .msg .md a.yt-link { margin-left:.2em; font-size:.85em; text-decoration:none; opacity:.6; }
+  .msg .md a.yt-link:hover { opacity:1; }
   .msg .md table { display:block; overflow-x:auto; }
   .msg-acts { margin-top:6px; opacity:0; transition:opacity .15s; }
   .msg.assistant:hover .msg-acts, .msg-acts:focus-within { opacity:1; }
