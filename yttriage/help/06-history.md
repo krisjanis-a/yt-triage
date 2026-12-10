@@ -4,11 +4,17 @@ Everything you have watched on YouTube, searchable by words and by meaning.
 
 ## Where does the history come from?
 <!-- id: history-sources; pages: /history -->
-Two sources, use either or both (under **Sources & indexing** on the History page):
-- **Google Takeout** (full history with exact times): takeout.google.com → YouTube → History as **JSON**. Import
+Three sources, use any of them (under **Sources & indexing** on the History page):
+- **Daily Google export** (exact times, automatic): click **Connect Google export** once and approve on Google's
+  screen. Pick **time-based** access, 180 days, so you reconnect less often. The first export is your whole history.
+  After that one runs every 24 h for the new days. Google takes about 10 minutes to prepare it, then it imports by
+  itself. **Export now** starts one right away. The box shows when access ends and warns a week ahead: click
+  **Reconnect** (see [Why does it say Reconnect?](/help#google-reconnect)).
+- **Google Takeout** (the same data, by hand): takeout.google.com → YouTube → History as **JSON**. Import
   the `.zip` or `watch-history.json`. Re-importing is safe.
 - **Sync recent history** (about the last 1,000, no exact times): uses the cookies file. Synced entries show
   "seen <date>", the time the sync first saw them. It also reads how far you got in each (YouTube's progress bar).
+  An export or Takeout import later replaces those with the exact time.
 
 History is not added to the triage queue, so it costs nothing. Videos already in yt-triage get marked watched.
 

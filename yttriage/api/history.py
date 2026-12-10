@@ -6,6 +6,7 @@ from fastapi import APIRouter, Body, File, HTTPException, Query, UploadFile
 
 from .. import core, db, llm, runner
 from ..config import cookies_path, load_config, youtube_api_key
+from ..youtube import portability
 from .deps import conn, parse_pct, parse_rating, rows
 
 router = APIRouter(tags=["history"])
@@ -226,6 +227,7 @@ def history(q: str = "", channel: str = "", start: str = "", end: str = "", orde
         "top": top, "watch": watch,
         "stats": stats, "cover": cover, "has_cookies": cookies_path(cfg) is not None,
         "has_key": bool(youtube_api_key()), "cookies_file": cfg["youtube"]["cookies_file"],
+        "export": portability.status(cfg),
     }
 
 
@@ -313,6 +315,18 @@ def history_enrich():
 @router.post("/history/embed")
 def history_embed():
     return {"started": runner.start("history_embed", "Index history for meaning search", runner.history_embed_job)}
+
+
+@router.post("/history/export")
+def history_export():
+    """Daily Google export, now: starts an export, or checks (and imports) the running one."""
+    return {"started": runner.start("history_export", "Google history export", runner.history_export_job)}
+
+
+@router.post("/history/export/disconnect")
+def history_export_disconnect():
+    portability.disconnect(load_config())
+    return {"ok": True}
 
 
 @router.post("/history/sync")

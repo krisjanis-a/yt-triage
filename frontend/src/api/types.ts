@@ -229,6 +229,23 @@ export interface HistoryData extends HistoryRows {
   has_cookies: boolean;
   has_key: boolean;
   cookies_file: string;
+  /** daily Google export (Data Portability API) */
+  export: HistoryExport;
+}
+
+export interface HistoryExport {
+  configured: boolean;
+  connected: boolean;
+  error: string;
+  /** end of the last imported export window (UTC ISO), '' before the first */
+  last_end: string;
+  last_import: { at?: string; watches?: number; new?: number };
+  /** start time of the export Google is building now, '' if none */
+  pending_since: string;
+  every_hours: number;
+  /** when Google access runs out, assuming 180 days (UTC ISO; '' when not connected) */
+  ends_at: string;
+  ends_soon: boolean;
 }
 
 export interface AppField {

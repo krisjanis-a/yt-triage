@@ -31,6 +31,17 @@ rate it **0**.
 ## What does Disconnect do?
 <!-- id: disconnect; pages: /channels -->
 It revokes yt-triage's access at Google and deletes the stored sign-in. Your channels stay; they just stop syncing.
+Google may end the history export's access too, because both use the same Google app. If it does, the History page
+shows **Reconnect** within a minute.
+
+## Why does it say Reconnect?
+<!-- id: google-reconnect; pages: /channels /history -->
+The subscription sync (Channels) and the daily history export (History) are two sign-ins to the same Google app,
+"yt-triage". yt-triage checks both with Google when it starts, after you connect one, and once a day. A sign-in that
+stopped working shows **Reconnect** on its page and a note in the activity panel. Common causes:
+- you removed yt-triage at myaccount.google.com/connections, which ends **both**: reconnect both;
+- the history export's access ran out (30 or 180 days, as picked on Google's screen). The History box shows the
+  date, assuming 180 days, and warns a week ahead.
 
 ## Why is the video count lower than on YouTube?
 <!-- id: channel-count; pages: /channels /channel/ -->

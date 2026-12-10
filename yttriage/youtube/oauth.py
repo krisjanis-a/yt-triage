@@ -98,12 +98,13 @@ def finish(cfg: dict, code: str, verifier: str) -> dict:
     return data
 
 
-def access_token(cfg: dict) -> str:
-    """A valid access token, refreshed when needed. Raises OAuthError when not connected or the grant is gone."""
+def access_token(cfg: dict, force: bool = False) -> str:
+    """A valid access token, refreshed when needed (always with force: the sign-in check, which must reach Google).
+    Raises OAuthError when not connected or the grant is gone."""
     data = load(cfg)
     if not data:
         raise OAuthError("YouTube account is not connected (Channels → Connect)")
-    if data.get("access_token") and data.get("expires_at", 0) > time.time() + 60:
+    if not force and data.get("access_token") and data.get("expires_at", 0) > time.time() + 60:
         return data["access_token"]
     cid, secret = client()
     try:
@@ -119,6 +120,18 @@ def access_token(cfg: dict) -> str:
     data.pop("error", None)
     _save(cfg, data)
     return data["access_token"]
+
+
+def verify(cfg: dict) -> str:
+    """Ask Google whether the sign-in still works (a token refresh, no quota). '' = fine or not connected,
+    otherwise the error, also stored so the Channels page shows Reconnect. Network trouble counts as fine."""
+    if not load(cfg):
+        return ""
+    try:
+        access_token(cfg, force=True)
+    except OAuthError:
+        return (load(cfg) or {}).get("error", "")
+    return ""
 
 
 def set_info(cfg: dict, **info):

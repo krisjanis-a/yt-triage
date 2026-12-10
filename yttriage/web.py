@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -15,7 +15,7 @@ from . import db, runner
 from .api import router as api_router
 from .api.deps import conn
 from .config import load_config
-from .youtube import oauth
+from .youtube import oauth, portability
 
 ROOT = Path(__file__).resolve().parent
 DIST = Path(os.environ.get("YTTRIAGE_FRONTEND_DIST") or ROOT.parent / "frontend" / "dist")
@@ -34,35 +34,44 @@ app = FastAPI(lifespan=lifespan, title="yt-triage")
 app.include_router(api_router)
 
 
-# ── Google sign-in (subscription sync only) ──
-_PENDING: dict[str, tuple[str, float]] = {}  # state -> (PKCE verifier, created)
+# ── Google sign-in: subscription sync (Channels) and the daily history export (History, ?for=history) ──
+_PENDING: dict[str, tuple[str, float, str]] = {}  # state -> (PKCE verifier, created, "subs" | "history")
 
 
 @app.get("/oauth/start", include_in_schema=False)
-def oauth_start():
-    url, state, verifier = oauth.start(load_config())
+def oauth_start(for_: str = Query("", alias="for")):
+    kind = "history" if for_ == "history" else "subs"
+    if kind == "history":
+        portability.reset_if_active(load_config())  # Google refuses to grant an export scope that is still granted
+    url, state, verifier = (portability if kind == "history" else oauth).start(load_config())
     now = datetime.now().timestamp()
-    for s, (_, t) in list(_PENDING.items()):
+    for s, (_, t, _k) in list(_PENDING.items()):
         if now - t > 600:
             _PENDING.pop(s, None)
-    _PENDING[state] = (verifier, now)
+    _PENDING[state] = (verifier, now, kind)
     return RedirectResponse(url, status_code=303)
 
 
 @app.get("/oauth/callback", include_in_schema=False)
 def oauth_callback(state: str = "", code: str = "", error: str = ""):
     pending = _PENDING.pop(state, None)
+    page = "/history" if pending and pending[2] == "history" else "/channels"
     if error:
-        return RedirectResponse(f"/channels?google_error={quote(error)}", status_code=303)
+        return RedirectResponse(f"{page}?google_error={quote(error)}", status_code=303)
     if not pending or not code or datetime.now().timestamp() - pending[1] > 600:
-        return RedirectResponse("/channels?google_error=" + quote("sign-in expired or invalid; try again"),
+        return RedirectResponse(f"{page}?google_error=" + quote("sign-in expired or invalid; try again"),
                                 status_code=303)
     try:
-        oauth.finish(load_config(), code, pending[0])
+        (portability if pending[2] == "history" else oauth).finish(load_config(), code, pending[0])
     except oauth.OAuthError as e:
-        return RedirectResponse(f"/channels?google_error={quote(str(e))}", status_code=303)
-    runner.start("subsync", "Sync subscriptions", runner.subsync_job)
-    return RedirectResponse("/channels?google_connected=1", status_code=303)
+        return RedirectResponse(f"{page}?google_error={quote(str(e))}", status_code=303)
+    # both sign-ins share the Google app: re-check both, so a side effect on the other one shows at once
+    threading.Thread(target=runner.check_google, args=(load_config(),), daemon=True, name="google-check").start()
+    if pending[2] == "history":
+        runner.start("history_export", "Google history export", runner.history_export_job)
+    else:
+        runner.start("subsync", "Sync subscriptions", runner.subsync_job)
+    return RedirectResponse(f"{page}?google_connected=1", status_code=303)
 
 
 # ── plain server routes ──

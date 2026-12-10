@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import statistics
+import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 
@@ -174,17 +175,38 @@ _VID_RE = re.compile(r"[?&]v=([\w-]{11})")
 _CH_RE = re.compile(r"/channel/(UC[\w-]{22})")
 
 
+# My Activity entries that are not watches (English accounts; other languages are told apart by activityControls)
+_NOT_WATCH = ("Searched ", "Dismissed ", "Subscribed ", "Unsubscribed ", "Liked ", "Disliked ", "Commented ",
+              "Saved ", "Shared ", "Answered ", "Voted ")
+
+
+def _is_watch(it: dict) -> bool:
+    """A My Activity entry (Data Portability export) that is a watch; Takeout's watch-history.json has only those."""
+    title = it.get("title") or ""
+    if title.startswith("Watched "):
+        return True
+    return not title.startswith(_NOT_WATCH) and "YouTube watch history" in (it.get("activityControls") or [])
+
+
+def history_json_name(names: list[str]) -> str | None:
+    """The history file inside a Takeout or Data Portability zip, if any."""
+    return next((n for n in names if n.lower().endswith(("watch-history.json", "myactivity.json"))), None)
+
+
 def _parse_takeout(data: bytes) -> list[dict]:
-    """watch-history.json from Google Takeout, or the Takeout .zip that contains it."""
+    """watch-history.json from Google Takeout, the Takeout .zip that contains it, or the Data Portability export's
+    zip with My Activity/YouTube/MyActivity.json (same entries plus searches, subscriptions etc., which are skipped)."""
+    activity = False
     if data[:2] == b"PK":
         import zipfile
         with zipfile.ZipFile(io.BytesIO(data)) as z:
-            names = [n for n in z.namelist() if n.lower().endswith("watch-history.json")]
-            if not names:
+            name = history_json_name(z.namelist())
+            if not name:
                 if any(n.lower().endswith("watch-history.html") for n in z.namelist()):
                     raise ValueError("This Takeout has history as HTML. Export again with History format = JSON.")
                 raise ValueError("No watch-history.json in this zip")
-            data = z.read(names[0])
+            activity = name.lower().endswith("myactivity.json")
+            data = z.read(name)
     text = data.decode("utf-8-sig", errors="replace").lstrip()
     if text.startswith("<"):
         raise ValueError("This is the HTML history. In Takeout choose 'Multiple formats' → History: JSON.")
@@ -196,7 +218,7 @@ def _parse_takeout(data: bytes) -> list[dict]:
         raise ValueError("Not a watch-history.json (expected a JSON list)")
     out = []
     for it in items:
-        if not isinstance(it, dict) or it.get("header") == "YouTube Music":
+        if not isinstance(it, dict) or it.get("header") == "YouTube Music" or (activity and not _is_watch(it)):
             continue
         if any("Google Ads" in (d.get("name") or "") for d in it.get("details") or []):  # ads you were shown
             continue
@@ -225,9 +247,9 @@ def _mark_watched(conn) -> int:
                            WHERE watched_at IS NULL AND id IN (SELECT video_id FROM watch_history)""").rowcount
 
 
-def import_watch_history(conn, data: bytes) -> dict:
+def import_watch_history(conn, data: bytes, allow_empty: bool = False) -> dict:
     rows = _parse_takeout(data)
-    if not rows:
+    if not rows and not allow_empty:
         raise ValueError("No YouTube watches found in this file")
     added = 0
     for r in rows:
@@ -247,6 +269,42 @@ def import_watch_history(conn, data: bytes) -> dict:
     conn.commit()
     index_history(conn)
     return {"history": len(rows), "new": added, "marked_watched": marked}
+
+
+def export_history(conn, cfg: dict, progress) -> dict:
+    """One step of the daily Google export (Data Portability API): start an export, or check the running one and,
+    when it is ready, download and import it. The scheduler calls it every few minutes while an export runs."""
+    import zipfile
+    from .youtube import portability as pt
+    pending = pt.load(cfg).get("pending")
+    if not pending:
+        progress("starting the Google export")
+        pt.update(cfg, attempted=time.time())
+        p = pt.initiate(cfg)
+        return {"export_started": True, "full": not p["start"]}
+    progress("checking the Google export")
+    s = pt.check(cfg)
+    if s["state"] == "IN_PROGRESS":
+        since = datetime.fromisoformat(pending["started"])
+        if pt.overdue(cfg):
+            pt.update(cfg, pending=None)
+            raise RuntimeError(f"The Google export did not finish in {pt.GIVE_UP_HOURS} h; a new one starts later")
+        return {"export_waiting": int((datetime.now(timezone.utc) - since).total_seconds() // 60)}
+    if s["state"] != "COMPLETE":
+        pt.update(cfg, pending=None)
+        raise RuntimeError(f"The Google export ended as {s['state'] or 'unknown'}; a new one starts later")
+    progress("downloading the Google export")
+    out = {"history": 0, "new": 0, "marked_watched": 0, "exported": True}
+    for data in pt.download(s["urls"]):  # network first; the DB is written only after every zip is here
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            if not history_json_name(z.namelist()):
+                continue  # the archive's index file
+        r = import_watch_history(conn, data, allow_empty=True)
+        for k in ("history", "new", "marked_watched"):
+            out[k] += r[k]
+    pt.update(cfg, pending=None, last_end=pending["end"],
+              last_import={"at": db.now(), "watches": out["history"], "new": out["new"]})
+    return out
 
 
 def sync_watch_history(conn, cfg: dict, limit: int | None = 1000) -> dict:

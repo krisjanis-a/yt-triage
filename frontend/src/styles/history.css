@@ -75,6 +75,8 @@
   .side details.src[open] summary { margin-bottom:8px; color:var(--fg); }
   .side .src button { width:100%; margin:4px 0 8px; }
   .side .src input[type=file] { font-size:12px; max-width:100%; }
+  .side .src a.btn { display:block; text-align:center; margin:4px 0 8px; }
+  .side .src .export p { margin:2px 0 4px; }
   .pager { display:flex; gap:8px; justify-content:center; align-items:center; margin:20px 0; }
 }
 .p-history {

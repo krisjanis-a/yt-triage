@@ -87,6 +87,13 @@ def _summary(r) -> tuple[str, str | None]:
         if r.get("removal_skipped"):
             warns.append(f"{r['removal_skipped']} channels look unsubscribed; not removed automatically "
                          "(unusually many). Check the Channels page.")
+    if "google_warn" in r:
+        warns.append(r["google_warn"])
+    if "export_started" in r:
+        parts.append("Google history export started" + (" (whole history, can take hours)" if r.get("full")
+                                                         else "; usually ready in about 10 minutes"))
+    if "export_waiting" in r:
+        parts.append(f"Google history export still running ({r['export_waiting']} min)")
     if "marked_watched" in r:
         parts.append(f"History: {_plural(r['history'], 'entry')}, {r['new']} new, "
                      f"{r['marked_watched']} tracked videos marked watched"
@@ -203,14 +210,27 @@ def import_job(c, cfg, progress, url: str) -> dict:
 def history_job(c, cfg, progress, limit=1000) -> dict:
     progress("reading watch history")
     out = core.sync_watch_history(c, cfg, limit)
-    if c.execute("SELECT 1 FROM history_embeddings LIMIT 1").fetchone():  # meaning search in use: keep it current
-        try:
-            embed.index_history(c, cfg, progress)
-        except llm.LLMDisabled:
-            pass
-        except Exception as e:  # noqa: BLE001 - search index is secondary
-            log.warning("history embeddings: %s", e)
+    _embed_history(c, cfg, progress)
     return out
+
+
+def history_export_job(c, cfg, progress) -> dict:
+    out = core.export_history(c, cfg, progress)
+    if out.get("new"):
+        _embed_history(c, cfg, progress)
+    return out
+
+
+def _embed_history(c, cfg, progress):
+    """Keep history meaning search current when it is in use. Never fails the job."""
+    if not c.execute("SELECT 1 FROM history_embeddings LIMIT 1").fetchone():
+        return
+    try:
+        embed.index_history(c, cfg, progress)
+    except llm.LLMDisabled:
+        pass
+    except Exception as e:  # noqa: BLE001 - search index is secondary
+        log.warning("history embeddings: %s", e)
 
 
 def history_enrich_job(c, cfg, progress) -> dict:
@@ -268,6 +288,45 @@ def _maybe_sync_subscriptions(cfg):
         start("subsync", "Sync subscriptions", subsync_job)
 
 
+GOOGLE_CHECK_HOURS = 24
+_google = {"checked": 0.0, "alerted": set()}  # last sign-in check; problems already shown (each is shown once)
+
+
+def check_google(cfg):
+    """Ask Google whether both sign-ins still work (subscription sync, history export), at start, after a connect and
+    daily. A dead one is marked on its page (Reconnect) at once instead of at its next use; a new problem, or the
+    export access ending within a week, also shows once in the activity panel."""
+    from .youtube import oauth, portability
+    problems = []
+    if err := oauth.verify(cfg):
+        problems.append(f"YouTube account (Channels page): {err}")
+    if err := portability.verify(cfg):
+        problems.append(f"History export (History → Sources): {err}")
+    elif (st := portability.status(cfg))["ends_soon"]:
+        problems.append(f"History export: Google access ends around {st['ends_at'][:10]} (180 days after you "
+                        "connected). Reconnect it on History → Sources so the daily export keeps running.")
+    _google["checked"] = time.time()
+    new = [p for p in problems if p not in _google["alerted"]]
+    _google["alerted"] = set(problems)
+    if new:
+        start("google_check", "Google sign-in", lambda c, cfg_, progress: {"google_warn": "\n".join(problems)})
+
+
+def _maybe_export_history(cfg):
+    """Daily Google export of the watch history: start one, or check the running one every few minutes."""
+    from .youtube import portability
+    what = portability.due(cfg)
+    if what == "check":  # checked here, quietly: a job (and its pop-up) only once the export has ended
+        try:
+            if portability.check(cfg)["state"] == "IN_PROGRESS" and not portability.overdue(cfg):
+                return
+        except portability.PortabilityError as e:
+            log.warning("history export check: %s", e)
+            return
+    if what:
+        start("history_export", "Google history export", history_export_job)
+
+
 def scheduler(stop: threading.Event):
     """Run a poll cycle when the last successful one is older than poll_interval_minutes."""
     while not stop.is_set():
@@ -282,7 +341,10 @@ def scheduler(stop: threading.Event):
             with usage.tag(trigger="scheduled"):
                 if due:
                     start("cycle", "Check subscriptions", cycle)
+                if time.time() - _google["checked"] > GOOGLE_CHECK_HOURS * 3600:  # first round: at start
+                    check_google(cfg)
                 _maybe_sync_subscriptions(cfg)
+                _maybe_export_history(cfg)
         except Exception:  # noqa: BLE001 - never kill the scheduler
             log.exception("scheduler error")
         stop.wait(60)

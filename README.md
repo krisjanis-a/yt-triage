@@ -11,7 +11,7 @@ timestamps, useful links from the description and what the top comments add. Web
 | Exact length, stats, top comments | YouTube Data API v3 | `YOUTUBE_API_KEY` (free, 10,000 units/day) |
 | Metadata without an API key | yt-dlp (a few seconds per video) | nothing |
 | Watch Later, private playlists | yt-dlp with your browser cookies | `data/cookies.txt` |
-| Watch history | Google Takeout `watch-history.json` (full, with times) and/or yt-dlp `:ythistory` (recent, no times) | nothing / `data/cookies.txt` |
+| Watch history | Google export (Data Portability API, daily, with times), Google Takeout `watch-history.json` (full, with times) and/or yt-dlp `:ythistory` (recent, no times) | OAuth client / nothing / `data/cookies.txt` |
 | Transcripts (for summaries only) | youtube-transcript-api | home IP (cloud IPs get blocked) |
 | Triage, summaries, plans, chat | Claude API, or any OpenAI-compatible endpoint (Ollama...) | `ANTHROPIC_API_KEY` / `ant auth login`, or `OPENAI_API_KEY` |
 
@@ -57,9 +57,24 @@ The sign-in is read-only (`youtube.readonly`), stored in `data/google_oauth.json
 by the core for the subscription list, and never given to the LLM. Disconnect revokes it at Google. It cannot read
 Watch Later and watch history: the API has returned them empty since 2016, so they use cookies (or Takeout).
 
+### Google export of the watch history (optional, automatic)
+Takeout without the clicking: the Google **Data Portability API** exports YouTube activity on request, for a time window.
+It is available to accounts in the EEA. yt-triage starts one export every 24 h for the days since the last one. Google
+prepares it in about 10 minutes, then it is downloaded and imported like a Takeout file, exact watch times included. The
+first export is the whole history.
+1. Same Google Cloud project and OAuth client as the subscription sync (above). Enable the **Data Portability API**.
+   Under Google Auth Platform → Data access, add `.../auth/dataportability.myactivity.youtube`.
+2. History → Sources & indexing → **Connect Google export**. On Google's screen pick time-based access, 180 days. When
+   it runs out the History page says so: **Reconnect**.
+
+A separate sign-in from the subscription sync, because Google doesn't combine these grants. It is stored with the export
+state in `data/google_portability.json` (owner-only permissions), used only by the core, and never given to the LLM.
+Disconnect revokes it at Google.
+
 ### Watch history
 Stored in its own table and **not** added to the triage queue (no LLM cost). Videos already in yt-triage get their
-"watched" mark filled in from it. Two sources, use either or both (Playlists page, or the CLI):
+"watched" mark filled in from it. Sources, use any of them (History page, or the CLI):
+- **Google export** (daily, automatic, exact times): see above.
 - **Takeout** (full history, exact times): takeout.google.com → deselect all → YouTube and YouTube Music →
   "Multiple formats" → History: **JSON** → "All YouTube data included" → only *history*. Import the `.zip` or
   `watch-history.json`. Ads and YouTube Music plays are skipped. Re-importing is safe (duplicates are ignored).

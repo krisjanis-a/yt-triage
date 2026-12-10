@@ -1,16 +1,17 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 
 import { post, upload } from '../api/client';
 import { keys, queryClient, useHistory } from '../api/queries';
-import type { HistoryData, HistoryDay, HistoryRow, HistoryRows, WatchTotals } from '../api/types';
+import type { HistoryData, HistoryDay, HistoryExport, HistoryRow, HistoryRows, WatchTotals } from '../api/types';
 import { AssumeSelect } from '../components/AssumeSelect';
 import { CommentButton } from '../components/CommentBox';
 import { LayoutToggle } from '../components/LayoutToggle';
 import { VideoRatingSelect } from '../components/RatingSelect';
 import { WatchedButton } from '../components/WatchedButton';
 import { Async, LoadMore, Score, useTitle, VerdictBadge } from '../components/ui';
-import { dur, localdate, num, ytThumb } from '../lib/format';
+import { confirm } from '../lib/dialog';
+import { dur, localdate, localtime, num, ytThumb } from '../lib/format';
 import { kick } from '../lib/jobs';
 import { LAYOUTS, usePref } from '../lib/prefs';
 import { toast } from '../lib/toast';
@@ -50,6 +51,7 @@ function makeUrl(d: HistoryData) {
 
 export function HistoryPage() {
   useTitle('History');
+  useOAuthResult();
   const { search } = useLocation();
   const q = useHistory(search.replace(/^\?/, ''));
   return (
@@ -340,6 +342,75 @@ function HistoryItem({ r, url }: { r: HistoryRow; url: ReturnType<typeof makeUrl
   );
 }
 
+/** /history?google_connected=1 | ?google_error=… after connecting the Google export: toast once, clean the URL. */
+function useOAuthResult() {
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    if (params.get('google_connected')) {
+      toast('The first export (your whole history) is starting. It can take a while; it imports by itself.',
+        { type: 'success', title: 'Google history export connected' });
+      kick();
+    }
+    const err = params.get('google_error');
+    if (err) toast(err, { type: 'error', title: 'Could not connect' });
+    if (params.has('google_connected') || params.has('google_error')) {
+      params.delete('google_connected');
+      params.delete('google_error');
+      setParams(params, { replace: true });
+    }
+  }, [params, setParams]);
+}
+
+/** Daily Google export (Data Portability API): exact watch times without Takeout by hand. */
+function ExportBox({ e, job }: { e: HistoryExport; job: (path: string) => Promise<void> }) {
+  const disconnect = async () => {
+    if (!(await confirm({ title: 'Disconnect Google export?', ok: 'Disconnect', danger: true,
+      message: 'The daily export stops and Google access is revoked. Your history stays.' }))) return;
+    try {
+      await post('/api/history/export/disconnect');
+      void queryClient.invalidateQueries({ queryKey: ['history'] });
+    } catch (err) {
+      toast((err as Error).message, { type: 'error' });
+    }
+  };
+  if (!e.connected) {
+    return (
+      <div className="export" data-tour="history.export">
+        <div className="cov"><b>Daily Google export</b>: exact watch times, imported every day by itself.</div>
+        {e.configured
+          ? <a className="btn" href="/oauth/start?for=history">Connect Google export</a>
+          : <p className="muted small">Needs the Google client in .env first (README → Google export).</p>}
+      </div>
+    );
+  }
+  const last = e.last_import;
+  return (
+    <div className="export" data-tour="history.export">
+      <div className="cov"><b>Daily Google export</b> · every {e.every_hours} h</div>
+      <p className={`small ${e.error ? 'err' : 'muted'}`}>
+        {e.error || (e.pending_since
+          ? `Google is preparing an export (started ${localtime(e.pending_since)}).`
+          : last.at ? `Last import ${localtime(last.at)}: ${num(last.watches ?? 0)} watches, ${num(last.new ?? 0)} new.`
+            : 'No export yet.')}
+      </p>
+      {!e.error && e.ends_at && (
+        <p className={`small ${e.ends_soon ? 'err' : 'muted'}`}
+          title="Google ends the access after the 30 or 180 days you picked when connecting; this assumes 180">
+          Access ends around {localdate(e.ends_at)}{e.ends_soon && ': reconnect to keep the daily export'}.
+        </p>
+      )}
+      {e.error || e.ends_soon
+        ? <a className="btn" href="/oauth/start?for=history">Reconnect</a>
+        : <button onClick={() => void job('/api/history/export')}
+            title="Starts an export now, or checks the one Google is preparing">
+            {e.pending_since ? 'Check export now' : 'Export now'}
+          </button>}
+      <button className="ghost" onClick={() => void disconnect()}>Disconnect</button>
+      <p className="muted small">Shares the Google app “yt-triage” with the subscription sync (Channels): removing the app in your Google account ends both.</p>
+    </div>
+  );
+}
+
 function Side({ d, url }: { d: HistoryData; url: ReturnType<typeof makeUrl> }) {
   const file = useRef<HTMLInputElement>(null);
   const cover = d.cover;
@@ -408,6 +479,8 @@ function Side({ d, url }: { d: HistoryData; url: ReturnType<typeof makeUrl> }) {
           Index for meaning search
         </button>
         <hr />
+        <ExportBox e={d.export} job={job} />
+        <hr />
         <button onClick={() => void job('/api/history/sync')} disabled={!d.has_cookies}>Sync recent history</button>
         {!d.has_cookies && <p className="err small">No cookies file at <code>{d.cookies_file}</code>.</p>}
         <label className="small">
@@ -415,8 +488,9 @@ function Side({ d, url }: { d: HistoryData; url: ReturnType<typeof makeUrl> }) {
           <input type="file" ref={file} accept=".json,.zip" onChange={() => void imp()} />
         </label>
         <p className="muted small">
-          Sync reads the newest 1,000 entries (no exact times). Takeout has everything with times:
-          takeout.google.com → YouTube → History, format JSON. Read-only; history is never triaged automatically.
+          Sync reads the newest 1,000 entries (no exact times). The Google export and Takeout have exact times
+          (Takeout by hand: takeout.google.com → YouTube → History, format JSON). Read-only; history is never triaged
+          automatically.
         </p>
       </details>
     </aside>
