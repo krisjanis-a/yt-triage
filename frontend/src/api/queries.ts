@@ -24,6 +24,8 @@ import type {
   PendingChange,
   PlaylistsData,
   ProfileSuggestions,
+  ConfigData,
+  LlmData,
   RunRow,
   SettingsData,
   Source,
@@ -80,6 +82,8 @@ export const keys = {
   settings: ['settings'] as const,
   runs: (kind: string) => ['settings', 'runs', kind] as const,
   profileSuggestions: ['settings', 'profile-suggestions'] as const,
+  config: ['settings', 'config'] as const,
+  llm: ['settings', 'llm'] as const,
   chats: ['chats'] as const,
   chat: (id: number) => ['chat', id] as const,
   usageStats: (days: number) => ['usage', 'stats', days] as const,
@@ -183,6 +187,13 @@ export const useCurateDone = () =>
 
 export const useSettings = () =>
   useQuery({ queryKey: keys.settings, queryFn: () => get<SettingsData>('/api/settings') });
+
+export const useConfig = () =>
+  useQuery({ queryKey: keys.config, queryFn: () => get<ConfigData>('/api/settings/config') });
+
+/** Provider choices and their models; listing hits the providers, so it is cached on the server and kept 5 min here. */
+export const useLlm = () =>
+  useQuery({ queryKey: keys.llm, queryFn: () => get<LlmData>('/api/settings/llm'), staleTime: 300_000 });
 
 export const useProfileSuggestions = () =>
   useQuery({ queryKey: keys.profileSuggestions,

@@ -10,7 +10,7 @@ import time
 
 import httpx
 
-from . import usage
+from . import config, usage
 from .config import db_path
 
 log = logging.getLogger(__name__)
@@ -180,7 +180,8 @@ class OpenAICompatProvider(Provider):
         if not base_url:
             raise LLMError("llm.base_url is required for provider 'openai' (Ollama: http://localhost:11434/v1)")
         self.base_url = base_url.rstrip("/")
-        key = os.environ.get("OPENAI_API_KEY", "")
+        # Ollama needs no key: never send the OpenAI key to it
+        key = "" if cfg.get("llm", {}).get("provider") == "ollama" else os.environ.get("OPENAI_API_KEY", "")
         self.headers = {"Authorization": f"Bearer {key}"} if key else {}
         # OpenAI deprecated max_tokens (rejected by reasoning models); local servers still expect it.
         self.token_param = "max_completion_tokens" if "api.openai.com" in self.base_url else "max_tokens"
@@ -325,5 +326,7 @@ def get(cfg: dict) -> Provider:
     if c["provider"] == "anthropic":
         return AnthropicProvider(cfg, fallbacks=bool(c["fallbacks"]))
     if c["provider"] == "openai":
-        return OpenAICompatProvider(cfg, c["base_url"])
+        return OpenAICompatProvider(cfg, c["base_url"] or config.OPENAI_URL)
+    if c["provider"] == "ollama":  # Ollama's OpenAI-compatible endpoint, no key
+        return OpenAICompatProvider(cfg, c["base_url"] or config.ollama_url())
     raise LLMError(f"unknown llm.provider {c['provider']!r}")

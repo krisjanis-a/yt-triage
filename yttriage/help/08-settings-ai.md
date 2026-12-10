@@ -69,5 +69,22 @@ Your changes are kept in the app and sit on top of `config.toml`, which stays un
 **changed here**; **Reset** goes back to the file's value. Editing `config.toml` doesn't win over a value changed
 here: reset it first.
 
-Only in `config.toml` (then restart): address and port, database path, cookies file, AI provider and `base_url`,
-embedding model and `[usage.prices]`. API keys go in `.env`.
+Only in `config.toml` (then restart): address and port, database path, cookies file, a custom AI endpoint
+(`base_url`), embedding model and `[usage.prices]`. API keys go in `.env`.
+
+## How do I switch the AI provider?
+<!-- id: provider; pages: /settings/config -->
+In **Settings → Configure**, pick **AI provider**: Anthropic, OpenAI or Ollama (models on your own machine). A
+provider you can't use is greyed out with the reason, usually a missing key: add `ANTHROPIC_API_KEY` or
+`OPENAI_API_KEY` to `.env` (or sign in with `ant auth login`), restart, then press **Check providers again**. For
+Ollama from Docker, set `OLLAMA_BASE_URL=http://host.docker.internal:11434/v1` in `.env`.
+
+Switching moves the model fields to that provider's models (a cheap one for triage); check them before **Save**.
+**Triage effort**, **Summary effort** and fallbacks are only used with Anthropic.
+
+## What do low, mid and high cost mean next to a model?
+<!-- id: model-cost; pages: /settings/config -->
+How expensive the model is per token, by its output price per million tokens: **low** up to $2, **mid** up to $15,
+**high** above. Where a price is known it is shown too (input / output per million tokens): yours from
+`[usage.prices]`, else Anthropic's list price. **≈** means the tier is guessed from the model name. Ollama models are
+**local, free**. Hover a model for where its price comes from.

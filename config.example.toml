@@ -25,6 +25,7 @@ subscription_sync_hours = 24        # with a connected YouTube account: how ofte
 #           "openai"    OpenAI (base_url = "https://api.openai.com/v1", OPENAI_API_KEY in .env)
 #                       or any compatible endpoint, e.g. Ollama: base_url = "http://localhost:11434/v1"
 #           with "openai", set the three *_model values to model names your account offers
+#           "ollama"    Ollama on this machine, no key (OLLAMA_BASE_URL in .env overrides http://localhost:11434/v1)
 provider = "anthropic"
 base_url = ""
 triage_model = "claude-opus-5-5"    # runs on every new video. claude-haiku-5-5 is ~40x cheaper and usually good enough here

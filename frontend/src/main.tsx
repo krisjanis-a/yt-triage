@@ -9,6 +9,7 @@ import { AppPage, AppsPage, OutputPage, OutputsPage } from './pages/Apps';
 import { ChannelPage } from './pages/Channel';
 import { ChannelsPage } from './pages/Channels';
 import { ChatPage } from './pages/Chat';
+import { ConfigPage } from './pages/Config';
 import { CuratePage } from './pages/Curate';
 import { HelpPage } from './pages/Help';
 import { HistoryPage } from './pages/History';
@@ -40,6 +41,7 @@ const router = createBrowserRouter([
       { path: 'help', Component: HelpPage },
       { path: 'settings', Component: SettingsPage },
       { path: 'settings/profile', Component: ProfilePage },
+      { path: 'settings/config', Component: ConfigPage },
       { path: 'settings/runs', Component: RunsPage },
       { path: 'settings/usage', Component: UsagePage },
       { path: 'settings/usage/:id', Component: UsageCallPage },

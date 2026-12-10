@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Body, HTTPException
 
-from .. import config, core, db, llm, profile_suggest, runner, usage
+from .. import config, core, db, llm, llm_models, profile_suggest, runner, usage
 from ..config import cookies_path, load_config, youtube_api_key
 from .deps import conn, nav_counts, rows
 
@@ -116,11 +116,10 @@ def _config_view(c) -> dict:
     effective = config.apply_overrides(copy.deepcopy(file_cfg), stored)
     groups: dict[str, list] = {}
     for key, spec in config.EDITABLE.items():
-        section, name = key.split(".", 1)
-        file_value = file_cfg[section].get(name, "")
-        groups.setdefault(config.SECTION_TITLES[section], []).append({
-            "key": key, **spec, "value": effective[section].get(name, ""), "file_value": file_value,
-            "overridden": key in stored and effective[section].get(name, "") != file_value})
+        file_value, value = config.file_value(key, file_cfg), config.file_value(key, effective)
+        groups.setdefault(config.SECTION_TITLES[key.split(".", 1)[0]], []).append({
+            "key": key, **spec, "value": value, "file_value": file_value,
+            "overridden": key in stored and value != file_value})
     return {"groups": [{"title": t, "fields": f} for t, f in groups.items()], "file": str(config.CONFIG_PATH)}
 
 
@@ -128,6 +127,12 @@ def _config_view(c) -> dict:
 def get_config():
     with conn() as c:
         return _config_view(c)
+
+
+@router.get("/settings/llm")
+def get_llm(refresh: bool = False):
+    """The AI provider choices: which can be used here (and why not), their models with a cost hint, and defaults."""
+    return llm_models.overview(load_config(overrides=False), load_config(), refresh)
 
 
 @router.post("/settings/config")
@@ -140,18 +145,21 @@ def save_config(body: dict = Body(...)):
     with conn() as c:
         stored = config.parse_overrides(db.get_setting(c, config.OVERRIDE_KEY))
         for key, value in values.items():
-            if value is None:
-                stored.pop(key, None)
+            if value is None or (key in config.EDITABLE and value == config.file_value(key, file_cfg)):
+                stored.pop(key, None)  # back to config.toml (also its "custom" provider, which isn't a choice)
                 continue
             try:
                 v = config.validate(key, value)
             except ValueError as e:
                 raise HTTPException(400, str(e)) from None
-            section, name = key.split(".", 1)
-            if v == file_cfg[section].get(name, ""):
+            if v == config.file_value(key, file_cfg):
                 stored.pop(key, None)
-            else:
-                stored[key] = v
+                continue
+            if key == "llm.provider":
+                s = llm_models.status(file_cfg, v)
+                if not s["available"]:
+                    raise HTTPException(400, f"{llm_models.LABELS[v]} can't be used: {s['reason']}")
+            stored[key] = v
         stored = {k: v for k, v in stored.items() if k in config.EDITABLE}  # drop keys no longer editable
         db.set_setting(c, config.OVERRIDE_KEY, json.dumps(stored))
         return _config_view(c)

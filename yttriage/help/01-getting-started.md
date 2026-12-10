@@ -41,7 +41,7 @@ Next to some controls there is a small **?**. It opens the help panel on the ans
 ## What does Check now do?
 <!-- id: check-now; pages: / /channels /settings -->
 It checks every followed channel for new videos, triages them (when automatic triage is on) and updates the search
-index. The same check also runs on its own every few hours (`poll_interval_minutes` in `config.toml`). Progress shows
+index. The same check also runs on its own every few hours (**Check subscriptions every** in **Settings → Configure**). Progress shows
 in the **Activity** list next to the button.
 
 ## What is the Activity list?

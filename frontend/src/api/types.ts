@@ -373,6 +373,7 @@ export interface ConfigField {
   min?: number;
   max?: number;
   optional?: boolean;
+  only?: string;  // used only with this provider (e.g. 'anthropic')
   value: ConfigValue;  // in effect
   file_value: ConfigValue;  // config.toml (or the built-in default)
   overridden: boolean;
@@ -382,6 +383,24 @@ export interface ConfigData {
   groups: { title: string; fields: ConfigField[] }[];
   file: string;
 }
+
+/** Cost hint for a model: tier from the output price per million tokens, or guessed from the name. */
+export interface ModelCost {
+  tier: 'low' | 'mid' | 'high' | 'free';
+  price: [number, number] | null;  // USD per million tokens: input, output
+  source: 'config' | 'list' | 'guess' | 'local';
+}
+export interface LlmModel { id: string; label: string; cost: ModelCost }
+export interface LlmProvider {
+  id: string;  // anthropic | openai | ollama | custom
+  label: string;
+  available: boolean;
+  reason: string | null;  // why it can't be used
+  models: LlmModel[];
+  models_error: string | null;
+  suggested: Record<string, string>;  // config key -> model, when switching to it
+}
+export interface LlmData { current: string; providers: LlmProvider[] }
 
 export type ProfileBucket = 'watch' | 'summary' | 'skip';
 
