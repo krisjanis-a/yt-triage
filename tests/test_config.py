@@ -212,3 +212,13 @@ def test_dated_snapshots_are_hidden_when_the_alias_is_listed(monkeypatch):
     monkeypatch.setattr(llm_models.httpx, "get", lambda *a, **k: R())
     ids = [m["id"] for m in llm_models._openai_compat("https://x", "k", "openai")["models"]]
     assert ids == ["gpt-5", "gpt-4o-2024-11-20"]
+
+
+def test_opened_threshold_defaults_to_5_and_follows_configure(env):
+    from yttriage.api import system
+    tc, _ = env
+    tc.app.include_router(system.router, prefix="/api")
+    assert tc.get("/api/state").json()["opened_below_pct"] == 5
+    r = tc.post("/api/settings/config", json={"values": {"general.opened_below_pct": "10"}})
+    assert r.status_code == 200
+    assert tc.get("/api/state").json()["opened_below_pct"] == 10

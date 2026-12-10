@@ -13,8 +13,13 @@ def state():
     """Polled by the frontend: running/finished jobs, the AI switch and the sidebar counts."""
     with conn() as c:
         counts = nav_counts(c)
-    return {"jobs": runner.running(), "ai_on": llm.ai_enabled(load_config()), "ai_forced": llm.ai_forced_off(),
-            "counts": counts}
+    cfg = load_config()
+    try:  # below this watched percent a video shows as "Opened" rather than "Watched"
+        opened = min(100, max(0, int(cfg["general"].get("opened_below_pct", 5))))
+    except (TypeError, ValueError):
+        opened = 5
+    return {"jobs": runner.running(), "ai_on": llm.ai_enabled(cfg), "ai_forced": llm.ai_forced_off(),
+            "counts": counts, "opened_below_pct": opened}
 
 
 @router.post("/ai")

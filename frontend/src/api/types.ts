@@ -22,6 +22,7 @@ export interface AppState {
   ai_on: boolean;
   ai_forced: boolean;
   counts: { verdicts: Partial<Record<Verdict | 'untriaged', number>> };
+  opened_below_pct: number;  // a watched percent under this shows as "Opened"; 0 = off
 }
 
 export interface Source {

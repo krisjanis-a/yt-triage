@@ -329,7 +329,7 @@ function HistoryItem({ r, url }: { r: HistoryRow; url: ReturnType<typeof makeUrl
             : <a className="btn" href={yt} target="_blank" rel="noopener" title="Open on YouTube">YouTube</a>}
           <VideoRatingSelect videoId={r.video_id} rating={rating} save={rate} onSaved={setRating} />
           <CommentButton videoId={r.video_id} title={r.title} save={comment} />
-          <WatchedButton watched pct={pct} onPct={(p) => void progress(p)} />
+          <WatchedButton watched pct={pct} ytPct={r.yt_pct} onPct={(p) => void progress(p)} />
           {!tracked && (
             <button className="ghost" onClick={() => void track()}
               title="Add to yt-triage (untriaged, marked watched, source Watch History) to triage, summarize or search it. Rating it does this too.">

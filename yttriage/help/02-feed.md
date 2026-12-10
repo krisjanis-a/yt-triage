@@ -51,12 +51,16 @@ with *Which videos → Watched* or *Hidden*, and press the button again to undo.
 
 ## How do I say how much of a video I watched?
 <!-- id: watched-amount; pages: / /video/ /channel/ /history -->
-Press **▾** next to **Watched** and pick **10% / 25% / 50% / 75% / 100%**, or type your own percent and press **Set**.
+Press **▾** next to **Watched** and pick **1% / 10% / 25% / 50% / 75% / 100%**, or type your own percent and press **Set**.
 It marks the video watched too, so it leaves the Feed, and the bar under the thumbnail shows how far you got. The
 percent is only used to estimate your watch time on **History** and **Settings**
 (see [How is watch time estimated?](/help#watch-time)). A plain **Watched** click keeps the amount unknown;
 **Don't know** forgets one you set.
 On **History**, press **✓ Watched** on a row to set it.
+
+Below 5% the button says **✓ Opened** instead of **✓ Watched**: it counts as watched, but you only opened it (pick
+**1%** for a video you opened and left). On **History**, YouTube's progress bar counts too when you haven't set a
+percent. Change the 5% in **Settings → Configure** (*Show "Opened" instead of "Watched" below*; 0 turns it off).
 
 ## Are there keyboard shortcuts?
 <!-- id: shortcuts; pages: / /channel/ -->

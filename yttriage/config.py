@@ -12,7 +12,7 @@ CONFIG_PATH = Path(os.environ.get("YTTRIAGE_CONFIG", ROOT / "config.toml"))
 DEFAULTS = {
     "general": {"host": "127.0.0.1", "port": 8792, "db_path": "data/yttriage.db",
                 "poll_interval_minutes": 120, "max_age_days": 14, "assume_watched_pct": 100,
-                "max_watch_hours": 4},
+                "max_watch_hours": 4, "opened_below_pct": 5},
     "youtube": {"cookies_file": "data/cookies.txt", "transcript_languages": ["en"], "comments_per_video": 10,
                 "subscription_sync_hours": 24, "oauth_redirect": ""},
     "llm": {"provider": "anthropic", "base_url": "", "triage_model": "claude-opus-5-5",
@@ -101,6 +101,9 @@ EDITABLE: dict[str, dict] = {
                                    "help": "Used when Watch time's Unknown counts as is on config.toml."},
     "general.max_watch_hours": {"type": "float", "min": 0.1, "max": 48, "unit": "h",
                                 "label": "One watch counts at most"},
+    "general.opened_below_pct": {"type": "int", "min": 0, "max": 100, "unit": "%",
+                                 "label": "Show \"Opened\" instead of \"Watched\" below",
+                                 "help": "A watched video with a lower percent shows as Opened. 0 = off."},
     "youtube.transcript_languages": {"type": "list", "label": "Transcript languages",
                                      "help": "Language codes in order of preference, e.g. en, de."},
     "youtube.comments_per_video": {"type": "int", "min": 0, "max": 100, "label": "Top comments per video",

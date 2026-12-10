@@ -1,14 +1,18 @@
 // "Watched" plus how much of it you watched. The percent feeds the estimated watch time (History, Settings);
 // a watched video without one counts at the assumed % (config general.assume_watched_pct, 100 by default).
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useLiveState } from '../lib/jobs';
 
-export const PCTS = [10, 25, 50, 75, 100];
+export const PCTS = [1, 10, 25, 50, 75, 100];
 
 /** onToggle: the main button marks watched / not watched (amount unknown). Without it (History: always watched)
- *  the main button opens the picker too. onPct: an amount was picked (also marks it watched); null = unknown. */
-export function WatchedButton({ watched, pct, onToggle, onPct }: {
+ *  the main button opens the picker too. onPct: an amount was picked (also marks it watched); null = unknown.
+ *  ytPct: YouTube's progress bar, used for the label only when your own percent is unknown. Below the configured
+ *  general.opened_below_pct the label says "Opened" instead of "Watched". */
+export function WatchedButton({ watched, pct, ytPct = null, onToggle, onPct }: {
   watched: boolean;
   pct: number | null;
+  ytPct?: number | null;
   onToggle?: () => void;
   onPct: (pct: number | null) => void;
 }) {
@@ -37,7 +41,10 @@ export function WatchedButton({ watched, pct, onToggle, onPct }: {
     const n = Math.round(Number(custom));
     if (n >= 1 && n <= 100) pick(n);
   };
-  const label = watched ? `✓ Watched${pct !== null ? ` ${pct}%` : ''}` : 'Watched';
+  const below = useLiveState().data?.opened_below_pct ?? 0;
+  const known = pct ?? ytPct;
+  const opened = watched && known !== null && known < below;
+  const label = !watched ? 'Watched' : opened ? `✓ Opened ${known}%` : `✓ Watched${pct !== null ? ` ${pct}%` : ''}`;
 
   return (
     <span className={`watched-ctl${onToggle ? ' split' : ''}`} ref={ref} onClick={(e) => e.stopPropagation()}>
