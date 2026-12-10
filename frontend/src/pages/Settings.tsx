@@ -143,7 +143,7 @@ function VerdictPanel({ o }: { o: SettingsOverview }) {
   const byRule = o.triaged_by.rule ?? 0, byModel = o.triaged_by.model ?? 0, byYou = (o.triaged_by.user ?? 0) + (o.triaged_by.mcp ?? 0);
   return (
     <section className="panel-card">
-      <header><h3>Open queue by verdict</h3><Link to="/" className="small">Feed →</Link></header>
+      <header><h3>Open queue by verdict</h3><Link to="/feed" className="small">Feed →</Link></header>
       <div className="donut-wrap">
         <svg className="donut" viewBox="0 0 120 120" role="img" aria-label="Open videos by verdict">
           <circle cx="60" cy="60" r={r} className="donut-bg" />
@@ -166,7 +166,7 @@ function VerdictPanel({ o }: { o: SettingsOverview }) {
         <ul className="legend">
           {parts.map((p) => (
             <li key={p.k} className={hover === p.k ? 'on' : ''} onMouseEnter={() => setHover(p.k)} onMouseLeave={() => setHover(null)}>
-              <Link to={`/?verdict=${p.k}`}>
+              <Link to={`/feed?verdict=${p.k}`}>
                 <span className="sw" style={{ background: p.color }} />
                 <span className="lg-l">{p.label}</span>
                 <span className="lg-n">{num(p.n)}</span>
@@ -479,5 +479,5 @@ export function RunsPage() {
 
 export function NotFoundPage() {
   useTitle('Not found');
-  return <div className="empty">This page doesn't exist. <Link to="/">Back to Videos</Link></div>;
+  return <div className="empty">This page doesn't exist. <Link to="/">Back to Home</Link></div>;
 }

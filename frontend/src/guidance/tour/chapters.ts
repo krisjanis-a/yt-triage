@@ -12,21 +12,21 @@ async function someVideo(): Promise<string> {
     const r = await get<{ rows: { id: string }[] }>('/api/videos', params).catch(() => ({ rows: [] }));
     if (r.rows[0]) return `/video/${encodeURIComponent(r.rows[0].id)}`;
   }
-  return '/';
+  return '/feed';
 }
 
 export const CHAPTERS: Chapter[] = [
   {
-    id: 'basics', title: 'Getting around', version: 1,
+    id: 'basics', title: 'Getting around', version: 2,
     summary: 'The menu, search, Check now, the AI switch and where help lives.',
     segments: [{
       url: () => '/', match: exact('/'),
       steps: [
         { title: 'Welcome to yt-triage', body: 'A short tour of the main parts. End it any time with × or Esc, and replay any part from Help.' },
         { anchor: 'nav.main', title: 'Main menu', side: 'right',
-          body: 'Your library (Feed, Channels, Playlists, History) on top; Apps, Chat, Help and Settings below.' },
+          body: 'Home first, then your library (Feed, Channels, Playlists, History); Apps, Chat, Help and Settings below.' },
         { anchor: 'mast.search', title: 'Search', side: 'bottom',
-          body: 'Searches titles, channels and topics. On the Feed it keeps your filters; elsewhere it searches everything.' },
+          body: 'Searches titles, channels and topics. On the Feed it keeps your filters; elsewhere it opens the Feed and searches everything.' },
         { anchor: 'mast.check', title: 'Check now', side: 'bottom', align: 'end',
           body: 'Checks your channels for new videos and triages them. It also runs by itself every few hours. Progress shows in the Activity list beside it.' },
         { anchor: 'mast.ai', title: 'AI switch', side: 'bottom', align: 'end',
@@ -37,10 +37,31 @@ export const CHAPTERS: Chapter[] = [
     }],
   },
   {
-    id: 'feed', title: 'The Feed', version: 2,
-    summary: 'Verdicts, filters and what to do with each video.',
+    id: 'home', title: 'Home', version: 1,
+    summary: 'Picks to watch now, your viewing stats and what is waiting.',
     segments: [{
       url: () => '/', match: exact('/'),
+      steps: [
+        { anchor: 'home.picks', title: 'Picks', side: 'bottom',
+          body: 'Five Watch videos to start with. The tabs switch between top picks, short ones, this week, channels you love and topics. Hover a thumbnail and press ▶ to watch.' },
+        { anchor: 'home.shuffle', title: 'Shuffle', side: 'bottom', align: 'end',
+          body: 'The picks are drawn at random from your best Watch videos and change every 4 hours. Shuffle draws a new mix now.' },
+        { anchor: 'home.stats', title: 'Your week', side: 'left',
+          body: 'What you watched, how long, and how that compares with the period before. Hover a bar for that day.' },
+        { anchor: 'home.period', title: 'Week or month', side: 'bottom', align: 'end',
+          body: 'Switch the stats and facts between the last 7 and the last 30 days.' },
+        { anchor: 'home.facts', title: 'Noticed', side: 'top',
+          body: 'A few facts counted from your history, no AI involved. They rotate with the picks.' },
+        { anchor: 'home.queue', title: 'Waiting for you', side: 'top', align: 'end',
+          body: 'Open videos per verdict. Click one to open that part of the Feed.' },
+      ],
+    }],
+  },
+  {
+    id: 'feed', title: 'The Feed', version: 3,
+    summary: 'Verdicts, filters and what to do with each video.',
+    segments: [{
+      url: () => '/feed', match: exact('/feed'),
       steps: [
         { anchor: 'feed.chips', title: 'Verdicts', side: 'bottom',
           body: 'Watch = worth seeing as a video. Summary = reading is enough. Skip = not worth your time. The numbers are videos still waiting.' },

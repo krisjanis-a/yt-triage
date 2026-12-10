@@ -18,6 +18,7 @@ import type {
   CurateSummary,
   HistoryData,
   HistoryRows,
+  HomeData,
   MiniApp,
   Output,
   OutputRow,
@@ -64,6 +65,7 @@ export type VideoFilters = {
 
 export const keys = {
   state: ['state'] as const,
+  home: (period: string, seed: number) => ['home', period, seed] as const,
   videos: (f: VideoFilters) => ['videos', f] as const,
   sources: ['sources'] as const,
   video: (id: string) => ['video', id] as const,
@@ -122,6 +124,14 @@ export function flatRows<R>(pages: { rows: R[] }[], id: (r: R) => string): R[] {
   const seen = new Set<string>();
   return pages.flatMap((p) => p.rows).filter((r) => !seen.has(id(r)) && !!seen.add(id(r)));
 }
+
+/** Home dashboard; seed picks which videos and facts show (see Home.tsx). */
+export const useHome = (period: string, seed: number) =>
+  useQuery({
+    queryKey: keys.home(period, seed),
+    queryFn: () => get<HomeData>('/api/home', { period, seed, tz: -new Date().getTimezoneOffset() }),
+    placeholderData: keepPreviousData,
+  });
 
 export const useSources = () => useQuery({ queryKey: keys.sources, queryFn: () => get<Source[]>('/api/sources') });
 

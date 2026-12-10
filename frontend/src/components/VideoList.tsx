@@ -232,7 +232,7 @@ function VideoCard({ v, selected, filters, plTitle, onSelect, onWatch, onWatched
               <span key={src}>
                 <span className="sep" />
                 <Link className="src" title={`Only show videos from ${label}`}
-                  to={`/?verdict=${filters.verdict}&show=${filters.show}&source=${encodeURIComponent(src)}`}>
+                  to={`/feed?verdict=${filters.verdict}&show=${filters.show}&source=${encodeURIComponent(src)}`}>
                   <Icon name={src === 'sub' ? 'sub' : src === 'WL' ? 'wl' : src === 'history' ? 'history' : 'pl'} className="" />{label}
                 </Link>
               </span>

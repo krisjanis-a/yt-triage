@@ -13,6 +13,7 @@ import { ConfigPage } from './pages/Config';
 import { CuratePage } from './pages/Curate';
 import { HelpPage } from './pages/Help';
 import { HistoryPage } from './pages/History';
+import { HomePage } from './pages/Home';
 import { InboxPage } from './pages/Inbox';
 import { PlaylistsPage } from './pages/Playlists';
 import { ProfilePage } from './pages/Profile';
@@ -25,7 +26,8 @@ const router = createBrowserRouter([
   {
     Component: Layout,
     children: [
-      { index: true, Component: InboxPage },
+      { index: true, Component: HomePage },
+      { path: 'feed', Component: InboxPage },
       { path: 'video/:id', Component: VideoPage },
       { path: 'channels', Component: ChannelsPage },
       { path: 'channel/:id', Component: ChannelPage },

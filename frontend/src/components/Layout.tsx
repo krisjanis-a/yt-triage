@@ -16,7 +16,8 @@ import { Icon, type IconName } from './Icon';
 import { Toaster } from './Toaster';
 
 const NAV: { key: string; to: string; label: string; icon: IconName }[] = [
-  { key: 'inbox', to: '/', label: 'Feed', icon: 'inbox' },
+  { key: 'home', to: '/', label: 'Home', icon: 'home' },
+  { key: 'inbox', to: '/feed', label: 'Feed', icon: 'inbox' },
   { key: 'channels', to: '/channels', label: 'Channels', icon: 'channels' },
   { key: 'playlists', to: '/playlists', label: 'Playlists', icon: 'playlists' },
   { key: 'history', to: '/history', label: 'History', icon: 'history' },
@@ -63,7 +64,7 @@ function Masthead({ st }: { st: AppState | undefined }) {
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const guidance = useGuidance();
-  const onInbox = pathname === '/';
+  const onInbox = pathname === '/feed';
   const [q, setQ] = useState(onInbox ? (params.get('q') ?? '') : '');
   const [lastQ, setLastQ] = useState(params.get('q'));
   if (onInbox && params.get('q') !== lastQ) {  // keep the box in step with back/forward navigation
@@ -78,7 +79,7 @@ function Masthead({ st }: { st: AppState | undefined }) {
     next.delete('page');
     if (q.trim()) next.set('q', q.trim());
     else next.delete('q');
-    navigate(`/?${next}`);
+    navigate(`/feed?${next}`);
   };
 
   const run = useAction(() => post<{ started: boolean }>('/api/run'), {
@@ -142,7 +143,8 @@ function Sidebar({ st }: { st: AppState | undefined }) {
   const { hasUpdates } = useGuidance();
   const counts = st?.counts;
   const active = (key: string) => {
-    if (key === 'inbox') return pathname === '/';
+    if (key === 'home') return pathname === '/';
+    if (key === 'inbox') return pathname === '/feed';
     if (key === 'channels') return pathname.startsWith('/channel');
     if (key === 'apps') return APP_PATHS.some((p) => pathname.startsWith(p));
     return pathname.startsWith(`/${key}`);

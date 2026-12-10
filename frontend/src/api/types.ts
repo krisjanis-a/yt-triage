@@ -575,3 +575,20 @@ export interface ChatOptions {
   models: { id: string; label: string; tier: 'low' | 'mid' | 'high' | 'free' }[];
   models_error: string | null;
 }
+
+export interface HomeTotals { videos: number; hours: number; channels: number; new_channels?: number }
+export interface HomeFact { id: string; text: string; to: string | null }
+export interface HomePicks { key: string; title: string; hint: string; to: string; rows: VideoRow[] }
+export interface HomeData {
+  period: 'week' | 'month';
+  days: number;
+  start: string;
+  end: string;
+  totals: HomeTotals & { new_channels: number };
+  prev: HomeTotals;
+  daily: { d: string; n: number; h: number }[];
+  top_channels: { id: string; title: string; n: number }[];
+  library: { watch: number; watch_h: number; summary: number; untriaged: number; arrived: number };
+  facts: HomeFact[];
+  picks: HomePicks[];
+}

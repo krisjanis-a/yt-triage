@@ -1,5 +1,6 @@
 // Stroke icons (24×24). The path data are constants, so rendering them as markup is safe.
 const PATHS = {
+  home: '<path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5.5h4V20"/>',
   inbox: '<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 5h13L21 13v6H3v-6z"/>',
   channels: '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M8 3h8M10.5 10v5l4-2.5z"/>',
   playlists: '<path d="M4 6h12M4 11h12M4 16h7"/><path d="M15 14.5v5l4-2.5z"/>',

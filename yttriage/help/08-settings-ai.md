@@ -23,7 +23,7 @@ or a question with answer buttons. Press the button to apply it, or **Dismiss**.
 refresh.
 
 ## What does the AI on / AI OFF switch stop?
-<!-- id: kill-switch; pages: / /settings -->
+<!-- id: kill-switch; pages: / /feed /settings -->
 Everything AI, on its next request: triage, summaries, LLM apps, the chat, the help assistant, meaning search and
 every MCP tool. A request already running finishes, but its result is thrown away. Checks, imports and rule-based
 triage keep working. Turning it off never asks; turning it back on does. `YTTRIAGE_AI_OFF=1` in `.env` forces it off.

@@ -47,7 +47,7 @@ function feedUrl(f: VideoFilters, change: Partial<VideoFilters>) {
   if (n.order !== 'score') p.set('order', n.order);
   if (n.max_min) p.set('max_min', String(n.max_min));
   const s = p.toString();
-  return s ? `/?${s}` : '/';
+  return s ? `/feed?${s}` : '/feed';
 }
 
 export function InboxPage() {
@@ -77,7 +77,7 @@ export function InboxPage() {
             {v !== 'all' && !!counts[v] && <span className="c">{counts[v]}</span>}
           </Link>
         ))}
-        <Link to={everything ? '/' : '/?verdict=all&show=all'} className={`showall ${everything ? 'on' : ''}`}
+        <Link to={everything ? '/feed' : '/feed?verdict=all&show=all'} className={`showall ${everything ? 'on' : ''}`}
           title={everything ? 'Back to the default view (Watch, not watched yet)' : 'Every video: any verdict, watched or not, any source and length'}>
           {everything ? 'Default view' : 'Show all'}
         </Link>

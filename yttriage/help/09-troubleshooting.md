@@ -3,14 +3,14 @@
 When something doesn't happen the way you expect.
 
 ## No new videos appear
-<!-- id: no-new-videos; pages: / /channels -->
+<!-- id: no-new-videos; pages: / /feed /channels -->
 - Check **Settings → Recent runs** for a failed check.
 - Are channels followed? See **Channels**.
 - A channel's first check ignores videos older than `max_age_days`.
 - Press **Check now** and watch the **Activity** list.
 
 ## Videos stay Not triaged
-<!-- id: stuck-untriaged; pages: / /settings -->
+<!-- id: stuck-untriaged; pages: /feed /settings -->
 Is AI on (top bar)? Is automatic triage on (**Settings → Connections & schedule**)? Did the last triage run fail
 (**Recent runs**)? Imported playlists are never triaged automatically: press **Triage** on the playlist.
 

@@ -11,14 +11,41 @@ Every new video gets a **verdict** from the AI:
 - **Summary**: the information may be useful, but reading a summary is enough.
 - **Skip**: not worth your time.
 
-You then work through the **Feed** instead of YouTube's home page. Everything is stored on this machine, and
+**Home** gives you a few picks to watch and your viewing stats; the **Feed** is the full queue, instead of YouTube's
+home page. Everything is stored on this machine, and
 nothing on your YouTube account changes unless you approve it.
 
 ## How is the screen laid out?
-<!-- id: layout; pages: / /help -->
+<!-- id: layout; pages: / /feed /help -->
 - **Top bar**: search, the **Activity** list of running jobs, **Check now** and the **AI on / AI OFF** switch.
-- **Left menu**: Feed, Channels, Playlists and History (your library), then Apps, Chat, Help and Settings.
+- **Left menu**: Home, then Feed, Channels, Playlists and History (your library), then Apps, Chat, Help and Settings.
 - The **?** button in the top bar opens help for the page you are on.
+
+## What is on the Home page?
+<!-- id: home; pages: / -->
+A quick check-in, sized to fit one screen:
+
+- **Picks**: five Watch videos to start with. The tabs switch between **Top picks**, **Under 15 min**, **This week**,
+  **Channels you love** (rated 8 or higher) and two topics from your queue. Hover a thumbnail and press ▶ to watch.
+- **Your week / month**: videos watched, watch time, channels and channels new to you, compared with the period
+  before, plus hours per day and your most watched channels. **Last 7 days / Last 30 days** switches the period.
+- **Noticed**: a few facts about your viewing.
+- **Waiting for you**: how many videos are open per verdict; click one to open that part of the **Feed**.
+
+Old Feed bookmarks (`/?verdict=…`) still open the Feed, which now lives at `/feed`.
+
+## How are the Home picks chosen?
+<!-- id: home-picks; pages: / -->
+From your open Watch videos (not watched, not hidden). Each tab takes the best-scored candidates and draws five at
+random, higher scores more often, so good videos come up regularly without the list always being the same. The mix
+changes by itself every 4 hours; **Shuffle** draws a new one right away. A video shows in one tab only.
+
+## Where do the Home facts come from?
+<!-- id: home-facts; pages: / -->
+They are counted from your watch history and library, with no AI involved: trends against the period before (up to the same time of day), your
+busiest hour and day, new channels, rewatches, Shorts, videos you watched that the AI marked Skip, and so on. Only
+facts the numbers support are shown, four at a time, and they rotate with the picks. Watch time uses the same
+estimate as **History**. Facts need watch history: import it on the **History** page.
 
 ## What should I set up first?
 <!-- id: first-steps; pages: / /settings /channels /playlists -->
@@ -45,16 +72,16 @@ index. The same check also runs on its own every few hours (**Check subscription
 in the **Activity** list next to the button.
 
 ## What is the Activity list?
-<!-- id: activity; pages: / -->
+<!-- id: activity; pages: / /feed -->
 The icon left of **Check now** shows background jobs: checks, triage, imports, syncs and summaries. Open it to see
 progress; **Clear finished** tidies the list. Every job is also kept under **Settings → Recent runs**.
 
 ## Does the page update by itself?
-<!-- id: live-updates; pages: / -->
+<!-- id: live-updates; pages: / /feed -->
 Yes. When a job finishes, lists refresh. On the Feed, new results are offered with a prompt instead of reshuffling
 cards under your cursor.
 
 ## How do I search?
-<!-- id: search-box; pages: / /history -->
+<!-- id: search-box; pages: / /feed /history -->
 The search box in the top bar searches titles, channels and topics in the Feed. On the Feed it keeps your current
-filters; from any other page it searches everything. To search what you watched on YouTube, use **History**.
+filters; from any other page it opens the Feed and searches everything. To search what you watched on YouTube, use **History**.
