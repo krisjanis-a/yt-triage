@@ -19,6 +19,7 @@ import type {
   HistoryData,
   HistoryRows,
   HomeData,
+  LibraryPlaylist,
   MiniApp,
   Output,
   OutputRow,
@@ -72,6 +73,7 @@ export const keys = {
   channels: ['channels'] as const,
   channel: (id: string) => ['channel', id] as const,
   playlists: ['playlists'] as const,
+  library: ['library'] as const,
   history: (search: string) => ['history', search] as const,
   apps: ['apps'] as const,
   app: (name: string) => ['app', name] as const,
@@ -146,6 +148,16 @@ export const useChannel = (id: string) =>
 
 export const usePlaylists = () =>
   useQuery({ queryKey: keys.playlists, queryFn: () => get<PlaylistsData>('/api/playlists') });
+
+/** Your YouTube library's playlists. Read from YouTube (a few seconds), so not refetched after every job. */
+export const useLibrary = () =>
+  useQuery({
+    queryKey: keys.library,
+    queryFn: () => get<{ rows: LibraryPlaylist[] }>('/api/playlists/library'),
+    staleTime: Infinity,
+    retry: false,
+    meta: MANUAL,
+  });
 
 /** search: the page's query string (without "?"), passed through as-is. The first page carries the timeline,
  *  side panel and stats; later pages (rows_only) just the rows. */

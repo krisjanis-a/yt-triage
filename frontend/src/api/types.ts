@@ -156,6 +156,17 @@ export interface PlaylistsData {
   cookies_file: string;
 }
 
+/** A playlist in your YouTube library (playlist browser). */
+export interface LibraryPlaylist {
+  id: string;
+  title: string;
+  thumb: string;
+  count: number | null;
+  kind: 'watch_later' | 'liked' | 'own' | 'saved';
+  privacy: string;
+  owner: string;
+}
+
 export interface HistoryRow {
   video_id: string;
   title: string | null;

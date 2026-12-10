@@ -105,14 +105,14 @@ export const CHAPTERS: Chapter[] = [
     }],
   },
   {
-    id: 'watchlater', title: 'Watch Later cleanup', version: 1,
+    id: 'watchlater', title: 'Watch Later cleanup', version: 2,
     summary: 'Importing playlists and cleaning up Watch Later safely.',
     segments: [
       {
         url: () => '/playlists', match: exact('/playlists'),
         steps: [
           { anchor: 'playlists.import', title: 'Import', side: 'bottom',
-            body: 'Import Watch Later (needs a cookies file) or any playlist by URL. Imported playlists are triaged only when you press Triage.' },
+            body: 'Import Watch Later (needs a cookies file), any playlist by URL, or several of your own at once with Browse my playlists. Imported playlists are triaged only when you press Triage.' },
           { anchor: 'playlists.acts', title: 'Playlist actions', side: 'top', optional: true,
             body: 'Refresh re-imports, Triage judges the untriaged videos, Curate opens the Watch Later cleanup. Remove only forgets it here.' },
         ],

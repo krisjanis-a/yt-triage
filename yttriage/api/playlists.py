@@ -1,5 +1,6 @@
-"""Playlists: imported playlists (Watch Later first) with triage stats; import and remove."""
-from fastapi import APIRouter, Body
+"""Playlists: imported playlists (Watch Later first) with triage stats; import and remove; the playlist browser
+(your YouTube library's playlists, several imported at once)."""
+from fastapi import APIRouter, Body, HTTPException
 
 from .. import core, runner
 from ..config import cookies_path, load_config
@@ -31,6 +32,32 @@ def import_playlist(body: dict = Body(...)):
     key = "import:WL" if wl else f"import:{url}"
     return {"started": runner.start(key, "Import Watch Later" if wl else "Import playlist", runner.import_job,
                                     "WL" if wl else url)}
+
+
+@router.get("/playlists/library")
+def library():
+    """The playlists in your YouTube library (own, saved, Watch Later, Liked), read with the cookies file."""
+    from ..youtube import innertube
+    cfg = load_config()
+    try:
+        client = innertube.Client(cookies_path(cfg))
+        try:
+            return {"rows": client.library_playlists()}
+        finally:
+            client.close()
+    except innertube.InnertubeError as e:
+        raise HTTPException(502, str(e)) from e
+
+
+@router.post("/playlists/import-many")
+def import_many(body: dict = Body(...)):
+    """body: {"playlists": [{"id", "title"}, ...]}. One background job imports them one after another."""
+    items = [{"id": str(p["id"]), "title": str(p.get("title") or p["id"])} for p in body.get("playlists") or []
+             if p.get("id")]
+    if not items:
+        raise HTTPException(400, "No playlists selected")
+    label = f"Import {len(items)} playlist{'' if len(items) == 1 else 's'}"
+    return {"started": runner.start("import:many", label, runner.import_many_job, items)}
 
 
 @router.post("/playlists/{pid}/delete")

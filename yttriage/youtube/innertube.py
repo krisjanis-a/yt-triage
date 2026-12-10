@@ -1,8 +1,9 @@
 """Playlist writes through youtube.com's own internal API (InnerTube), signed in with the cookies.txt file.
 
 Not an official API: YouTube can change it without notice. The official Data API cannot change Watch Later and
-allows only ~200 playlist inserts a day, which is why this exists. Only core.apply_changes uses it, and only for
-changes the user approved in the UI. Cookies stay in this module: never passed to the LLM, tools.py or MCP.
+allows only ~200 playlist inserts a day, which is why this exists. Writes come only from core.apply_changes, for
+changes the user approved in the UI; the playlist browser reads the playlist list. Cookies stay in this module:
+never passed to the LLM, tools.py or MCP.
 
 Callers update the local DB from the write responses instead of re-scanning Watch Later (a full listing takes about
 a minute)."""
@@ -91,6 +92,58 @@ def parse_playlists(data) -> dict[str, str]:
     return out
 
 
+SPECIAL = {"WL": "watch_later", "LL": "liked"}   # special lists the playlist browser offers for import
+_COUNT_RE = re.compile(r"([\d,.]+)\s+videos?", re.I)
+
+
+def parse_library(data) -> list[dict]:
+    """Every playlist card of a playlist-list browse response, for the playlist browser:
+    {id, title, thumb, count, kind: watch_later|liked|own|saved, privacy (own lists), owner (saved lists)}.
+    Saved Shorts (YS) is left out: it has no regular playlist page to import from."""
+    out: dict[str, dict] = {}
+
+    def card(lv: dict):
+        pid = str(lv.get("contentId", ""))
+        if pid in out or not (pid in SPECIAL or pid.startswith(("PL", "FL"))):
+            return
+        md = lv.get("metadata", {}).get("lockupMetadataViewModel", {})
+        title = _text(md.get("title"))
+        if not title:
+            return
+        rows = md.get("metadata", {}).get("contentMetadataViewModel", {}).get("metadataRows", [])
+        first = [_text(p.get("text")) for p in (rows[0].get("metadataParts", []) if rows else [])]
+        label = first[0] if first else ""
+        thumb, count = "", None
+        prim = (lv.get("contentImage", {}).get("collectionThumbnailViewModel", {})
+                .get("primaryThumbnail", {}).get("thumbnailViewModel", {}))
+        if srcs := prim.get("image", {}).get("sources"):
+            thumb = srcs[0].get("url", "")
+        for ov in prim.get("overlays", []):
+            for b in ov.get("thumbnailOverlayBadgeViewModel", {}).get("thumbnailBadges", []):
+                txt = _text(b.get("thumbnailBadgeViewModel", {}).get("text"))
+                if m := _COUNT_RE.search(txt):
+                    count = int(re.sub(r"[,.]", "", m.group(1)))
+                elif txt.lower().startswith("no video"):
+                    count = 0
+        own = label in PRIVACY
+        out[pid] = {"id": pid, "title": title, "thumb": thumb, "count": count,
+                    "kind": SPECIAL.get(pid) or ("own" if own else "saved"),
+                    "privacy": label if own else "", "owner": "" if own else label}
+
+    def walk(o):
+        if isinstance(o, dict):
+            if (lv := o.get("lockupViewModel")) and isinstance(lv, dict):
+                card(lv)
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+
+    walk(data)
+    return list(out.values())
+
+
 class Client:
     def __init__(self, cookies: Path | None, pause_s: float = PAUSE_S):
         if not cookies or not Path(cookies).exists():
@@ -172,17 +225,32 @@ class Client:
 
     # ── reads ──
 
-    def my_playlists(self) -> dict[str, str]:
-        """{title: playlist id} of the account's own playlists (Watch Later and Liked excluded)."""
+    def _playlist_pages(self):
+        """The account's playlist-list browse response, then its "load more" pages (if it has that many)."""
         data = self.call("browse", {"browseId": "FEplaylist_aggregation"})
-        out = parse_playlists(data)
-        for _ in range(20):  # follow "load more" pages, if the account has that many playlists
+        yield data
+        for _ in range(20):
             tok = re.findall(r'"continuationCommand":\{"token":"([^"]+)"', json.dumps(data))
             if not tok:
                 break
             data = self.call("browse", {"continuation": tok[-1]})
+            yield data
+
+    def my_playlists(self) -> dict[str, str]:
+        """{title: playlist id} of the account's own playlists (Watch Later and Liked excluded)."""
+        out: dict[str, str] = {}
+        for data in self._playlist_pages():
             out = {**parse_playlists(data), **out}
         return out
+
+    def library_playlists(self) -> list[dict]:
+        """Every playlist in the account's library (own, saved from other channels, Watch Later, Liked):
+        see parse_library."""
+        seen: dict[str, dict] = {}
+        for data in self._playlist_pages():
+            for p in parse_library(data):
+                seen.setdefault(p["id"], p)
+        return list(seen.values())
 
     # ── writes ──
 

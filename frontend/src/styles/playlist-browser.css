@@ -1,0 +1,20 @@
+/* playlist browser — reuses the .p-playlists grid and covers; scoped to .p-plbrowse */
+.p-plbrowse {
+  .crumb { font-size:13px; margin-bottom:8px; } .crumb a { text-decoration:none; }
+  .page-h { align-items:center; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; position:sticky; top:0; z-index:3; padding:8px 0;
+         background:var(--bg); }
+  .bar input[type=search] { height:38px; border-radius:var(--pill); padding:0 16px; flex:0 1 320px; min-width:200px; }
+  .bar .spacer { flex:1; }
+  .pl.pick { cursor:pointer; display:block; border-radius:var(--r); }
+  .pl.pick .cover input { position:absolute; left:10px; top:10px; width:22px; height:22px; margin:0; z-index:2;
+                          accent-color:var(--brand, #e11d48); cursor:pointer; }
+  .pl.pick.on .cover .img { outline:3px solid var(--fg); outline-offset:-3px; }
+  .pl.pick .cover .done { position:absolute; left:40px; top:10px; background:var(--watch); color:#fff; font-size:12px;
+                          font-weight:600; padding:2px 8px; border-radius:4px; }
+  .pl.pick h3 { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pl .meta a { color:var(--muted); }
+  .pl .meta a:hover { color:var(--fg); }
+  .pl .meta .kind { font-weight:600; color:var(--fg); }
+  .pl .meta .kind.saved { color:#60a5fa; }
+}

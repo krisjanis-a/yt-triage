@@ -22,6 +22,15 @@ this machine and is never given to the AI.
 Paste its URL and press **Import playlist**. Public and unlisted playlists work without cookies; private ones need
 the cookies file.
 
+## How do I import several of my playlists at once?
+<!-- id: playlist-browser; pages: /playlists/browse /playlists /apps -->
+Open **Browse my playlists** on the Playlists page (or **Apps → Playlist browser**). It lists every playlist in your
+YouTube library: your own, ones you saved from other channels, Watch Later and Liked videos. Tick the ones you want
+(**Select all** ticks every shown playlist that isn't imported yet) and press **Import**. They are imported one after
+another in the background and their videos join your Feed. Ticking a playlist marked **Imported** refreshes it.
+It reads your library with the cookies file (see [Why is Import Watch Later greyed out?](/help#cookies)); press
+**Reload from YouTube** after changing playlists there.
+
 ## Are imported playlists triaged automatically?
 <!-- id: playlist-triage; pages: /playlists -->
 No. Press **Triage** on the playlist card. It tells you roughly how many LLM calls it takes (about one per 15

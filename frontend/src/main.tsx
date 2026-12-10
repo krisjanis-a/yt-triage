@@ -15,6 +15,7 @@ import { HelpPage } from './pages/Help';
 import { HistoryPage } from './pages/History';
 import { HomePage } from './pages/Home';
 import { InboxPage } from './pages/Inbox';
+import { PlaylistBrowserPage } from './pages/PlaylistBrowser';
 import { PlaylistsPage } from './pages/Playlists';
 import { ProfilePage } from './pages/Profile';
 import { NotFoundPage, RunsPage, SettingsPage } from './pages/Settings';
@@ -32,6 +33,7 @@ const router = createBrowserRouter([
       { path: 'channels', Component: ChannelsPage },
       { path: 'channel/:id', Component: ChannelPage },
       { path: 'playlists', Component: PlaylistsPage },
+      { path: 'playlists/browse', Component: PlaylistBrowserPage },
       { path: 'history', Component: HistoryPage },
       { path: 'apps', Component: AppsPage },
       { path: 'apps/:name', Component: AppPage },

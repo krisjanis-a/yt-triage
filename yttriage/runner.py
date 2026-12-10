@@ -120,6 +120,11 @@ def _summary(r) -> tuple[str, str | None]:
             warns.append(f"{r['failed_batches']} LLM batch(es) failed; those videos were not checked")
     if "suggestions" in r:
         parts.append(f"Interest profile: {_plural(r['suggestions'], 'suggestion')}")
+    if "imported" in r and "videos" in r:
+        parts.append(f"{_plural(len(r['imported']), 'playlist')} imported: {_plural(r['videos'], 'video')}, "
+                     f"{r['new']} new")
+        if r.get("errors"):
+            warns.append(f"{_plural(len(r['errors']), 'playlist')} failed: " + "; ".join(r["errors"]))
     if "items" in r:
         parts.append(f"{r.get('title') or 'Playlist'}: {_plural(r['items'], 'video')}, {r.get('new', 0)} new, "
                      f"{r.get('removed', 0)} removed")
@@ -205,6 +210,32 @@ def import_job(c, cfg, progress, url: str) -> dict:
         log.warning("channel avatars: %s", e)
     _embed(c, cfg, progress)
     return out
+
+
+def import_many_job(c, cfg, progress, items: list[dict]) -> dict:
+    """Import several playlists one after another (playlist browser). A failing playlist doesn't stop the rest."""
+    done, videos, new, errors = [], 0, 0, []
+    for n, it in enumerate(items, 1):
+        progress(f"{n}/{len(items)}: {it['title']}")
+        url = "WL" if it["id"] == db.WATCH_LATER else f"https://www.youtube.com/playlist?list={it['id']}"
+        try:
+            out = core.import_playlist(c, cfg, url)
+        except Exception as e:  # noqa: BLE001 - reported per playlist
+            log.warning("import %s failed: %s", it["id"], e)
+            errors.append(f"{it['title']}: {_message(e)}")
+            continue
+        done.append(out["title"])
+        videos += out["items"]
+        new += out["new"]
+    if done:
+        try:
+            core.fill_channel_thumbs(c)
+        except Exception as e:  # noqa: BLE001 - avatars are cosmetic
+            log.warning("channel avatars: %s", e)
+        _embed(c, cfg, progress)
+    if not done and errors:
+        raise RuntimeError("; ".join(errors))
+    return {"imported": done, "videos": videos, "new": new, "errors": errors}
 
 
 def history_job(c, cfg, progress, limit=1000) -> dict:

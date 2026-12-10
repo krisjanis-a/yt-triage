@@ -35,7 +35,7 @@ GENERIC_ICON = ('<svg viewBox="0 0 48 48"><rect x="8" y="8" width="14" height="1
                 '<rect x="26" y="8" width="14" height="14" rx="4" fill="#f472b6"/><rect x="8" y="26" width="14" '
                 'height="14" rx="4" fill="#34d399"/><rect x="26" y="26" width="14" height="14" rx="4" fill="#fbbf24"/></svg>')
 
-MODULES = ["wl_curator", "digest", "learning_plan"]
+MODULES = ["wl_curator", "playlist_browser", "digest", "learning_plan"]
 
 
 def registry() -> dict[str, App]:

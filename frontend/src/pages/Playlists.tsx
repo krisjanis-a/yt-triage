@@ -47,6 +47,9 @@ function PlaylistsView({ d }: { d: PlaylistsData }) {
         <input id="url" placeholder="Playlist URL (public, unlisted, or private with cookies)" value={url}
           onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void imp()} />
         <button className="primary" disabled={!url.trim()} onClick={() => void imp()}>Import playlist</button>
+        <Link className="btn" to="/playlists/browse" title={d.has_cookies ? undefined : 'Needs the cookies file'}>
+          Browse my playlists
+        </Link>
       </div>
       {!d.has_cookies && (
         <p className="err small">
