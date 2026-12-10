@@ -7,7 +7,7 @@ export const PCTS = [1, 10, 25, 50, 75, 100];
 
 /** onToggle: the main button marks watched / not watched (amount unknown). Without it (History: always watched)
  *  the main button opens the picker too. onPct: an amount was picked (also marks it watched); null = unknown.
- *  ytPct: YouTube's progress bar, used for the label only when your own percent is unknown. Below the configured
+ *  ytPct: YouTube's progress bar, shown on the label when your own percent is unknown. Below the configured
  *  general.opened_below_pct the label says "Opened" instead of "Watched". */
 export function WatchedButton({ watched, pct, ytPct = null, onToggle, onPct }: {
   watched: boolean;
@@ -44,7 +44,8 @@ export function WatchedButton({ watched, pct, ytPct = null, onToggle, onPct }: {
   const below = useLiveState().data?.opened_below_pct ?? 0;
   const known = pct ?? ytPct;
   const opened = watched && known !== null && known < below;
-  const label = !watched ? 'Watched' : opened ? `✓ Opened ${known}%` : `✓ Watched${pct !== null ? ` ${pct}%` : ''}`;
+  const label = !watched ? 'Watched' : opened ? `✓ Opened ${known}%` : `✓ Watched${known !== null ? ` ${known}%` : ''}`;
+  const fromYt = watched && pct === null && ytPct !== null;
 
   return (
     <span className={`watched-ctl${onToggle ? ' split' : ''}`} ref={ref} onClick={(e) => e.stopPropagation()}>
@@ -52,6 +53,7 @@ export function WatchedButton({ watched, pct, ytPct = null, onToggle, onPct }: {
         onClick={onToggle ?? (() => setOpen(!open))}
         title={onToggle
           ? (watched ? 'Mark as not watched' : 'I watched this: it leaves the Feed')
+          : fromYt ? `${ytPct}% from YouTube's progress bar; pick a percent to set your own`
           : 'How much of it you watched (for your watch time)'}>
         {label}
       </button>
