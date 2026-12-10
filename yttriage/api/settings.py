@@ -84,7 +84,8 @@ def get_settings():
         overrides = len(config.parse_overrides(db.get_setting(c, config.OVERRIDE_KEY)))
     return {"profile": profile, "profile_suggestions": suggestions, "has_api_key": bool(youtube_api_key()),
             "has_cookies": cookies_path(cfg) is not None, "cookies_file": cfg["youtube"]["cookies_file"],
-            "llm": {k: cfg["llm"].get(k) for k in ("provider", "triage_model", "triage_effort", "summary_model")},
+            "llm": {k: cfg["llm"].get(k) for k in ("provider", "triage_model", "triage_effort", "summary_model",
+                                                        "chat_model", "chat_effort", "daily_limit_usd")},
             "poll_interval_minutes": cfg["general"]["poll_interval_minutes"], "auto_triage": bool(cfg["triage"]["auto"]),
             "runs": runs, "overview": overview, "config_overrides": overrides}
 

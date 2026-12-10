@@ -15,6 +15,7 @@ import '../styles/settings.css';
 /** Draft value per key: what the input shows (lists as "en, de"); null = reset to config.toml. */
 type Draft = Record<string, string | boolean | null>;
 
+const PROVIDER_NAMES: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', ollama: 'Ollama' };
 const MODEL_KEYS = ['llm.triage_model', 'llm.summary_model', 'llm.chat_model', 'llm.help_model'];
 const OTHER = '\u0000other';
 
@@ -136,7 +137,9 @@ function ConfigEditor({ d }: { d: ConfigData }) {
               const v = current(f);
               const isReset = draft[f.key] === null;
               const fromApp = (f.overridden && !isReset) || (f.key in draft && !isReset && !same(v, show(f.file_value)));
-              const off = f.only && providerId && providerId !== f.only;
+              const only = f.only ? ([] as string[]).concat(f.only) : [];
+              const off = only.length > 0 && providerId && !only.includes(providerId);
+              const onlyText = `Only used with ${only.map((p) => PROVIDER_NAMES[p] ?? p).join(' and ')}.`;
               let input;
               if (f.key === 'llm.provider') {
                 input = <ProviderSelect f={f} v={String(v)} llm={llmQ.data} loading={llmQ.isLoading}
@@ -149,11 +152,11 @@ function ConfigEditor({ d }: { d: ConfigData }) {
               }
               return (
                 <div key={f.key} className={`cfg-row${f.key in draft ? ' edited' : ''}${off ? ' off' : ''}`}
-                  title={off ? `Only used with ${f.only === 'anthropic' ? 'Anthropic' : f.only}` : undefined}>
+                  title={off ? onlyText : undefined}>
                   <label htmlFor={`cfg-${f.key}`} className="cfg-l">
                     <span>{f.label}</span>
                     {f.help && <span className="muted small">{f.help}</span>}
-                    {off && <span className="muted small">Only used with Anthropic.</span>}
+                    {off && <span className="muted small">{onlyText}</span>}
                   </label>
                   <div className="cfg-in">
                     {input}

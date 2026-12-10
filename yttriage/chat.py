@@ -48,7 +48,8 @@ class Mode:
             self.model = help_model(cfg)
             self.call = tools.call_help_tool
         else:
-            self.system, self.tools, self.effort = SYSTEM, tools.CHAT_TOOLS, "medium"
+            self.system, self.tools = SYSTEM, tools.CHAT_TOOLS
+            self.effort = cfg["llm"].get("chat_effort") or "medium"
             self.model = cfg["llm"]["chat_model"]
             self.call = tools.call_chat_tool
         # changes between messages, so it stays out of the cached prompt
@@ -134,6 +135,8 @@ def _tool_result(conn, cfg, name: str, args: dict, calls: list, on_tool, call=to
 def _run_openai(conn, cfg: dict, provider, history: list[dict], on_tool, on_text=None, mode: Mode | None = None) -> dict:
     """Same loop for OpenAI-compatible endpoints; same tool boundary (mode.tools)."""
     mode = mode or Mode(cfg)
+    if provider.native:
+        return _run_responses(conn, cfg, provider, history, on_tool, on_text, mode)
     oa_tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                   "parameters": t["input_schema"]}} for t in mode.tools]
     messages = [{"role": "system", "content": "\n\n".join(x for x in (mode.system, mode.context) if x)}]
@@ -158,6 +161,32 @@ def _run_openai(conn, cfg: dict, provider, history: list[dict], on_tool, on_text
             except json.JSONDecodeError:
                 out = "Error: arguments were not valid JSON"
             messages.append({"role": "tool", "tool_call_id": tc["id"], "content": out})
+    return {"reply": "Stopped after too many tool steps; try a narrower question.", "tool_calls": calls}
+
+
+def _run_responses(conn, cfg: dict, provider, history: list[dict], on_tool, on_text, mode: Mode) -> dict:
+    """The loop on OpenAI's /v1/responses: reasoning (mode.effort) and tools together, which /chat/completions
+    refuses for newer OpenAI models. Each step's output goes back as input, the encrypted reasoning included."""
+    oa_tools = [{"type": "function", "name": t["name"], "description": t["description"],
+                 "parameters": t["input_schema"]} for t in mode.tools]
+    instructions = "\n\n".join(x for x in (mode.system, mode.context) if x)
+    items = [{"role": m["role"], "content": m["content"]} for m in history if m.get("content")]
+    calls = []
+    for _ in range(MAX_STEPS):
+        step = provider.respond(mode.model, instructions, items, oa_tools, mode.effort,
+                                _accumulate(on_text) if on_text else None)
+        if not step["calls"]:
+            return {"reply": step["text"] or "(no answer)", "tool_calls": calls}
+        llm.guard(cfg)
+        items += step["output"]
+        for tc in step["calls"]:
+            try:
+                args = json.loads(tc.get("arguments") or "{}")
+                out = _tool_result(conn, cfg, tc["name"], args if isinstance(args, dict) else {}, calls, on_tool,
+                                   mode.call)
+            except json.JSONDecodeError:
+                out = "Error: arguments were not valid JSON"
+            items.append({"type": "function_call_output", "call_id": tc["call_id"], "output": out})
     return {"reply": "Stopped after too many tool steps; try a narrower question.", "tool_calls": calls}
 
 

@@ -390,7 +390,7 @@ export interface ConfigField {
   min?: number;
   max?: number;
   optional?: boolean;
-  only?: string;  // used only with this provider (e.g. 'anthropic')
+  only?: string | string[];  // used only with this provider or these providers (e.g. 'anthropic')
   value: ConfigValue;  // in effect
   file_value: ConfigValue;  // config.toml (or the built-in default)
   overridden: boolean;

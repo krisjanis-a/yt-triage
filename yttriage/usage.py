@@ -185,6 +185,25 @@ def cost(cfg: dict, model: str, t: dict) -> float | None:
             + t.get("cache_write_tokens", 0) * float(p.get("cache_write", inp))) / 1e6
 
 
+def spent_today(c, cfg: dict) -> float | None:
+    """Estimated USD spent since local midnight, for the daily limit. A model without a price counts at the dearest
+    configured price, so the estimate errs high; None when no model has a price (nothing to estimate with)."""
+    prices = cfg["usage"].get("prices") or {}
+    if not prices:
+        return None
+    worst = {k: max(float(p.get(k, p.get("input", 0))) for p in prices.values())
+             for k in ("input", "output", "cache_read", "cache_write")}
+    total = 0.0
+    for r in c.execute(f"""SELECT model, {_SUMS} FROM llm_calls WHERE created_at >= ? GROUP BY model""",
+                       (_local_midnight_utc(),)):
+        r = dict(r)
+        c_ = cost(cfg, r["model"], r)
+        if c_ is None:
+            c_ = sum(r[f"{k}_tokens"] * worst[k] for k in worst) / 1e6
+        total += c_
+    return total
+
+
 # ── reading ──
 
 def decode(data: bytes) -> str:

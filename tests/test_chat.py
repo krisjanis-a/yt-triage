@@ -65,8 +65,8 @@ def test_chat_persists_and_reports_progress(client, monkeypatch):
 
 class FakeStream:
     """httpx.stream stand-in that serves canned server-sent-event lines."""
-    def __init__(self, lines, status=200):
-        self.lines, self.status_code = lines, status
+    def __init__(self, lines, status=200, body=b"bad request"):
+        self.lines, self.status_code, self.body = lines, status, body
 
     def __enter__(self):
         return self
@@ -78,7 +78,7 @@ class FakeStream:
         return iter(self.lines)
 
     def read(self):
-        return b"bad request"
+        return self.body
 
 
 def test_openai_stream_assembles_text_and_tool_calls(monkeypatch):
@@ -104,6 +104,34 @@ def test_openai_stream_assembles_text_and_tool_calls(monkeypatch):
     monkeypatch.setattr(llm.httpx, "stream", lambda *a, **k: FakeStream([], status=400))
     with pytest.raises(llm.LLMError, match="400"):
         p.complete_stream("m", [], got.append)
+
+
+def test_openai_tools_retry_with_reasoning_off(monkeypatch):
+    """Newer OpenAI models refuse function tools on /chat/completions while reasoning: retry once with it off,
+    then send it off from the start for that model."""
+    import json
+
+    from yttriage import llm
+    monkeypatch.setattr(llm, "guard", lambda cfg: None)
+    monkeypatch.setattr(llm, "_NO_REASONING_WITH_TOOLS", set())
+    refusal = (b'{"error": {"message": "Function tools with reasoning_effort are not supported for m in '
+               b'/v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to \'none\'.", '
+               b'"param": "reasoning_effort"}}')
+    ok = [f"data: {json.dumps({'choices': [{'delta': {'content': 'hi'}, 'finish_reason': 'stop'}]})}", "data: [DONE]"]
+    bodies = []
+
+    def stream(method, url, json, **k):
+        bodies.append(json)
+        return FakeStream(ok) if json.get("reasoning_effort") == "none" else FakeStream([], 400, refusal)
+    monkeypatch.setattr(llm.httpx, "stream", stream)
+    p = llm.OpenAICompatProvider({}, "http://x/v1")
+    tools = [{"type": "function", "function": {"name": "t", "parameters": {}}}]
+    assert p.complete_stream("m", [], lambda t: None, tools=tools)["message"]["content"] == "hi"
+    assert [b.get("reasoning_effort") for b in bodies] == [None, "none"]
+    p.complete_stream("m", [], lambda t: None, tools=tools)
+    assert bodies[-1]["reasoning_effort"] == "none" and len(bodies) == 3
+    with pytest.raises(llm.LLMError, match="400"):  # no tools: not this refusal, no retry
+        p.complete_stream("other", [], lambda t: None)
 
 
 # ── conversation starters ──

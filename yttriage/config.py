@@ -17,7 +17,8 @@ DEFAULTS = {
                 "subscription_sync_hours": 24, "oauth_redirect": ""},
     "llm": {"provider": "anthropic", "base_url": "", "triage_model": "claude-opus-5-5",
             "summary_model": "claude-opus-5-5", "chat_model": "claude-opus-5-5",
-            "triage_effort": "low", "summary_effort": "medium", "fallbacks": True},
+            "triage_effort": "low", "summary_effort": "medium", "chat_effort": "medium", "fallbacks": True,
+            "daily_limit_usd": 0},
     "triage": {"auto": True, "batch_size": 15, "skip_shorts": True, "min_duration_s": 0,
                "max_duration_s": 0, "use_comments": True},
     "embed": {"provider": "local", "model": "BAAI/bge-small-en-v1.5", "base_url": "", "auto": True,
@@ -86,6 +87,7 @@ def file_value(key: str, cfg: dict):
     section, name = key.split(".", 1)
     return cfg[section].get(name, "")
 _EFFORT = ["low", "medium", "high"]
+_REASONING = ["anthropic", "openai"]  # providers that take an effort setting (OpenAI: reasoning effort)
 SECTION_TITLES = {"general": "Polling & watch time", "youtube": "YouTube", "llm": "AI models", "triage": "Triage",
                   "rerank": "Search", "embed": "Search", "usage": "AI usage log"}
 EDITABLE: dict[str, dict] = {
@@ -108,14 +110,19 @@ EDITABLE: dict[str, dict] = {
     "llm.provider": {"type": "choice", "options": PROVIDERS, "label": "AI provider",
                      "help": "Keys come from .env. Ollama runs models on your own machine."},
     "llm.triage_model": {"type": "str", "label": "Triage model", "help": "Runs on every new video."},
-    "llm.triage_effort": {"type": "choice", "options": _EFFORT, "label": "Triage effort", "only": "anthropic"},
+    "llm.triage_effort": {"type": "choice", "options": _EFFORT, "label": "Triage effort", "only": _REASONING},
     "llm.summary_model": {"type": "str", "label": "Summary model"},
-    "llm.summary_effort": {"type": "choice", "options": _EFFORT, "label": "Summary effort", "only": "anthropic"},
+    "llm.summary_effort": {"type": "choice", "options": _EFFORT, "label": "Summary effort", "only": _REASONING},
     "llm.chat_model": {"type": "str", "label": "Chat model"},
+    "llm.chat_effort": {"type": "choice", "options": _EFFORT, "label": "Chat effort", "only": _REASONING,
+                        "help": "How long the model thinks before answering. Higher is better at multi-step "
+                                "questions and costs more output tokens."},
     "llm.help_model": {"type": "str", "optional": True, "label": "Help assistant model",
                        "help": "Empty = claude-haiku-5-5 (Anthropic) or the chat model."},
     "llm.fallbacks": {"type": "bool", "label": "Retry refused requests on a fallback model",
                   "only": "anthropic"},
+    "llm.daily_limit_usd": {"type": "float", "min": 0, "max": 10000, "unit": "USD", "label": "Daily AI spending limit",
+                            "help": "0 = off. AI pauses until midnight once today's estimated cost reaches it."},
     "triage.auto": {"type": "bool", "label": "Triage new videos automatically"},
     "triage.batch_size": {"type": "int", "min": 1, "max": 50, "label": "Videos per LLM call"},
     "triage.skip_shorts": {"type": "bool", "label": "Skip Shorts without asking the AI"},

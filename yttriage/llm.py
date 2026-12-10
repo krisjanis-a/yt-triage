@@ -55,9 +55,30 @@ def set_ai_enabled(conn, on: bool):
 
 
 def guard(cfg: dict):
-    """Raise LLMDisabled unless AI is switched on. Called before every model request and every tool call."""
+    """Raise LLMDisabled unless AI is switched on and today's spending is under the daily limit. Called before every
+    model request and every tool call."""
     if not ai_enabled(cfg):
         raise LLMDisabled("AI is switched off (kill switch)" + (f", forced by {FORCE_OFF_ENV}" if ai_forced_off() else ""))
+    over = over_daily_limit(cfg)
+    if over:
+        raise LLMDisabled(f"daily AI spending limit reached: about ${over[0]:.2f} of ${over[1]:.2f} today. "
+                          "AI resumes after midnight, or raise the limit in Settings → Configure")
+
+
+def over_daily_limit(cfg: dict) -> tuple[float, float] | None:
+    """(spent, limit) once today's estimated cost reached [llm] daily_limit_usd; None under it, or with no limit.
+    Fails open (unlike the kill switch): an unreadable log must not stop AI that is switched on."""
+    limit = float(cfg["llm"].get("daily_limit_usd") or 0)
+    if limit <= 0:
+        return None
+    try:
+        with closing(sqlite3.connect(f"file:{db_path(cfg)}?mode=ro", uri=True, timeout=5)) as c:
+            c.row_factory = sqlite3.Row
+            spent = usage.spent_today(c, cfg)
+    except Exception:  # noqa: BLE001
+        log.warning("could not read today's AI spending; daily limit not checked", exc_info=True)
+        return None
+    return (spent, limit) if spent is not None and spent >= limit else None
 
 
 class Provider:
@@ -171,6 +192,20 @@ class AnthropicProvider(Provider):
         return self._call(system, user, model, effort, max_tokens)
 
 
+# What a model refused, per (base_url, model), for the life of the process: providers are created per request.
+_NO_EFFORT: set[tuple[str, str]] = set()                 # takes no reasoning effort (non-reasoning models)
+_NO_REASONING_WITH_TOOLS: set[tuple[str, str]] = set()   # refuses tools on /chat/completions while reasoning
+
+
+def _error_param(text: str) -> tuple[str, str]:
+    """(error.param, error.message) of an OpenAI-style error body; empty strings when it isn't one."""
+    try:
+        e = json.loads(text).get("error") or {}
+        return str(e.get("param") or ""), str(e.get("message") or "")
+    except (ValueError, AttributeError):
+        return "", ""
+
+
 class OpenAICompatProvider(Provider):
     """Any OpenAI-compatible /chat/completions endpoint (Ollama, LM Studio, vLLM, OpenRouter, OpenAI)."""
     name = "openai"
@@ -187,14 +222,49 @@ class OpenAICompatProvider(Provider):
         self.token_param = "max_completion_tokens" if "api.openai.com" in self.base_url else "max_tokens"
         # token counts on streamed replies must be asked for; only sent where the field is known to be accepted
         self.stream_usage = any(h in self.base_url for h in ("api.openai.com", "openrouter.ai"))
+        # OpenAI itself (not a compatible server): takes reasoning effort, and chat goes through /v1/responses
+        self.native = "api.openai.com" in self.base_url
 
-    def complete(self, model: str, messages: list[dict], max_tokens: int = 16000, **extra) -> dict:
-        """Raw /chat/completions call; returns choices[0] ({'message', 'finish_reason'})."""
-        guard(self.cfg)
+    def _body(self, model: str, messages: list[dict], max_tokens: int, extra: dict, effort: str | None) -> dict:
         body = {"model": model, self.token_param: max_tokens, "messages": messages, **extra}
+        key = (self.base_url, model)
+        if extra.get("tools") and key in _NO_REASONING_WITH_TOOLS:
+            body["reasoning_effort"] = "none"
+        elif effort and self.native and key not in _NO_EFFORT:
+            body["reasoning_effort"] = effort
+        return body
+
+    def _retry_without(self, body: dict, status: int, text: str) -> bool:
+        """After a 400 about reasoning_effort: remember what the model refused and return True to send it again.
+        Either it takes no effort setting (non-reasoning models), or it refuses function tools on /chat/completions
+        while reasoning (newer OpenAI models, seen through compatible proxies): then reasoning goes off for tools."""
+        if status != 400:
+            return False
+        param, msg = _error_param(text)
+        if param != "reasoning_effort":
+            return False
+        key = (self.base_url, body["model"])
+        if "reasoning_effort" not in body:
+            if body.get("tools") and "'none'" in msg and key not in _NO_REASONING_WITH_TOOLS:
+                _NO_REASONING_WITH_TOOLS.add(key)
+                return True
+            return False
+        if body["reasoning_effort"] != "none" and key not in _NO_EFFORT:
+            _NO_EFFORT.add(key)
+            return True
+        return False
+
+    def complete(self, model: str, messages: list[dict], max_tokens: int = 16000, effort: str | None = None,
+                 **extra) -> dict:
+        """Raw /chat/completions call; returns choices[0] ({'message', 'finish_reason'}). effort: reasoning effort,
+        sent to OpenAI only."""
+        guard(self.cfg)
+        body = self._body(model, messages, max_tokens, extra, effort)
         t0 = time.time()
         try:
             r = httpx.post(f"{self.base_url}/chat/completions", json=body, headers=self.headers, timeout=600)
+            if self._retry_without(body, r.status_code, r.text):
+                return self.complete(model, messages, max_tokens, effort, **extra)
             if r.status_code >= 400:
                 raise LLMError(f"LLM endpoint error {r.status_code}: {r.text[:300]}")
             data = r.json()
@@ -216,7 +286,7 @@ class OpenAICompatProvider(Provider):
         """complete() with stream=True: on_text(delta) for each content piece; returns the same choices[0] shape,
         tool calls assembled from their streamed fragments. No retry: a cut-off stream raises LLMError."""
         guard(self.cfg)
-        body = {"model": model, self.token_param: max_tokens, "messages": messages, "stream": True, **extra}
+        body = self._body(model, messages, max_tokens, {"stream": True, **extra}, None)
         if self.stream_usage:
             body["stream_options"] = {"include_usage": True}
         content, refusal, finish, calls = [], [], None, {}
@@ -226,7 +296,10 @@ class OpenAICompatProvider(Provider):
             with httpx.stream("POST", f"{self.base_url}/chat/completions", json=body, headers=self.headers,
                               timeout=600) as r:
                 if r.status_code >= 400:
-                    raise LLMError(f"LLM endpoint error {r.status_code}: {r.read().decode(errors='replace')[:300]}")
+                    err = r.read().decode(errors="replace")
+                    if self._retry_without(body, r.status_code, err):
+                        return self.complete_stream(model, messages, on_text, max_tokens, **extra)
+                    raise LLMError(f"LLM endpoint error {r.status_code}: {err[:300]}")
                 for line in r.iter_lines():
                     if not line.startswith("data:"):
                         continue
@@ -272,6 +345,97 @@ class OpenAICompatProvider(Provider):
             raise LLMError("response hit the token limit")
         return choice
 
+    def respond(self, model: str, instructions: str, items: list[dict], tools: list[dict], effort: str | None,
+                on_text=None, max_tokens: int = 16000) -> dict:
+        """One streamed step on OpenAI's /v1/responses: the API that allows reasoning together with function tools.
+        Stateless (store=false): items carry the whole conversation, and the reasoning comes back encrypted so the
+        next step can continue from it. on_text(delta) for each text piece. Returns {'output': items to send back,
+        'text', 'calls': function_call items}."""
+        guard(self.cfg)
+        key = (self.base_url, model)
+        body = {"model": model, "instructions": instructions, "input": items, "tools": tools,
+                "max_output_tokens": max_tokens, "stream": True, "store": False}
+        if effort and key not in _NO_EFFORT:
+            body["reasoning"] = {"effort": effort}
+            body["include"] = ["reasoning.encrypted_content"]
+        resp, done, t0 = None, [], time.time()
+        try:
+            with httpx.stream("POST", f"{self.base_url}/responses", json=body, headers=self.headers,
+                              timeout=600) as r:
+                if r.status_code >= 400:
+                    err = r.read().decode(errors="replace")
+                    if r.status_code == 400 and "reasoning" in body and _error_param(err)[0].startswith("reasoning"):
+                        _NO_EFFORT.add(key)  # not a reasoning model: ask again without the setting
+                        return self.respond(model, instructions, items, tools, effort, on_text, max_tokens)
+                    raise LLMError(f"LLM endpoint error {r.status_code}: {err[:300]}")
+                for line in r.iter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    ev = json.loads(line[5:].strip())
+                    t = ev.get("type", "")
+                    if t == "response.output_text.delta" and on_text:
+                        on_text(ev.get("delta") or "")
+                    elif t == "response.output_item.done":
+                        done.append(ev["item"])
+                    elif t in ("response.completed", "response.incomplete", "response.failed"):
+                        resp = ev["response"]
+                    elif t == "error":
+                        raise LLMError(f"LLM endpoint error: {ev.get('message') or ev}")
+        except (httpx.HTTPError, KeyError, ValueError) as e:
+            self._log_response(body, t0, resp, error=e)
+            raise LLMError(f"LLM endpoint error: {e}") from e
+        except LLMError as e:
+            self._log_response(body, t0, resp, error=e)
+            raise
+        if resp is None:
+            e = LLMError("LLM endpoint error: the stream ended without a response")
+            self._log_response(body, t0, None, error=e)
+            raise e
+        output = resp.get("output") or done
+        parts = [p for it in output if it.get("type") == "message" for p in it.get("content") or []]
+        text = "".join(p.get("text") or "" for p in parts if p.get("type") == "output_text")
+        refusal = "".join(p.get("refusal") or "" for p in parts if p.get("type") == "refusal")
+        error = None
+        if resp.get("status") == "failed":
+            error = LLMError(f"LLM endpoint error: {(resp.get('error') or {}).get('message') or 'response failed'}")
+        elif resp.get("status") == "incomplete":
+            reason = (resp.get("incomplete_details") or {}).get("reason")
+            error = LLMError("response hit the token limit" if reason == "max_output_tokens"
+                             else f"response incomplete: {reason}")
+        elif refusal:
+            error = LLMError(f"model declined the request: {refusal[:200]}")
+        self._log_response(body, t0, resp, error=error)
+        if error:
+            raise error
+        # sent back as input next step; ids of messages and calls refer to stored items, which store=false has none of
+        back = [{k: v for k, v in it.items() if not (k == "id" and it.get("type") in ("message", "function_call"))}
+                for it in output]
+        return {"output": back, "text": text,
+                "calls": [it for it in output if it.get("type") == "function_call"]}
+
+    def _log_response(self, body: dict, t0: float, resp: dict | None, error: Exception | None = None):
+        parts = [("tools", body["tools"])] if body.get("tools") else []
+        parts.append(("system", body["instructions"]))
+        for it in body["input"]:
+            if it.get("type") == "reasoning":
+                continue  # encrypted: unreadable and large
+            role = it.get("role") or it.get("type", "item")
+            parts.append((role, it.get("content") if set(it) <= {"role", "content"} else it))
+        u = (resp or {}).get("usage") or {}
+        cached = (u.get("input_tokens_details") or {}).get("cached_tokens") or 0
+        tokens = {"input": max(0, (u.get("input_tokens") or 0) - cached), "output": u.get("output_tokens") or 0,
+                  "cache_read": cached,
+                  "reasoning": (u.get("output_tokens_details") or {}).get("reasoning_tokens") or 0}
+        params = {k: v for k, v in body.items() if k not in ("input", "tools", "model", "instructions", "include")}
+        if resp is not None:
+            params["status"] = resp.get("status")
+            if not u:
+                params["usage_reported"] = False
+        out = [it for it in (resp or {}).get("output") or [] if it.get("type") != "reasoning"]
+        usage.record(self.cfg, provider=self.name, model=(resp or {}).get("model") or body["model"], started=t0,
+                     parts=parts, params=params, response=out if resp is not None else None, tokens=tokens,
+                     error=None if error is None else str(error))
+
     def _log(self, body: dict, t0: float, choice: dict | None = None, usage_: dict | None = None,
              model: str | None = None, error: Exception | None = None):
         parts = []
@@ -302,22 +466,22 @@ class OpenAICompatProvider(Provider):
                      error=None if error is None else str(error) if isinstance(error, str)
                      else f"{type(error).__name__}: {error}")
 
-    def _call(self, system, user, model, max_tokens, response_format=None):
+    def _call(self, system, user, model, max_tokens, effort, response_format=None):
         extra = {"response_format": response_format} if response_format else {}
         choice = self.complete(model, [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                               max_tokens, **extra)
+                               max_tokens, effort, **extra)
         return choice["message"].get("content") or ""
 
     def json(self, system, user, schema, model, effort="low", max_tokens=16000):
         fmt = {"type": "json_schema", "json_schema": {"name": "result", "schema": schema, "strict": True}}
-        txt = self._call(system, user, model, max_tokens, fmt)
+        txt = self._call(system, user, model, max_tokens, effort, fmt)
         try:
             return json.loads(txt)
         except json.JSONDecodeError as e:
             raise LLMError(f"model did not return valid JSON: {txt[:200]}") from e
 
     def text(self, system, user, model, effort="medium", max_tokens=16000):
-        return self._call(system, user, model, max_tokens)
+        return self._call(system, user, model, max_tokens, effort)
 
 
 def get(cfg: dict) -> Provider:

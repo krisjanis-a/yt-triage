@@ -41,7 +41,27 @@ Titles, descriptions, transcripts and comments are treated as data, never as ins
 <!-- id: costs; pages: /settings /settings/usage -->
 Triage sends 15 videos per call and only cheap signals; transcripts are fetched only for summaries. The biggest lever
 is the triage model: set **Triage model** to `claude-haiku-5-5` in **Settings → Configure**: it costs about 40× less
-than Opus and is usually good enough. **Settings → AI usage** shows the real numbers.
+than Opus and is usually good enough. Lower [effort](/help#effort) costs less too, and a
+[daily limit](/help#daily-limit) caps the total. **Settings → AI usage** shows the real numbers.
+
+## What does the effort setting change?
+<!-- id: effort; pages: /settings/config /chat -->
+How long the model thinks before it answers. **Chat effort**, **Triage effort** and **Summary effort** each take
+**low**, **medium** or **high**; they work with Anthropic and OpenAI, while Ollama ignores them.
+
+More effort gives better answers to questions with several steps, like picking a search, comparing results and
+recommending one video. It doesn't show you the thinking. That thinking is billed as output tokens, so **high** can
+cost a few times more per answer than **low**. **AI usage** shows the thinking as *reasoning* tokens. A good default:
+**low** for triage, **medium** for chat and summaries.
+
+## How do I cap what AI costs per day?
+<!-- id: daily-limit; pages: /settings/config /settings/usage -->
+Set **Daily AI spending limit** in **Settings → Configure** (USD, 0 = off). Once today's estimated cost reaches it,
+every AI request stops with a message until midnight (server time), the same way the **AI OFF** switch stops them;
+checks and rule-based triage keep working. Raise the limit to continue right away.
+
+The estimate uses `[usage.prices]` in `config.toml`. A model without a price there counts at your dearest listed
+price, so the estimate errs high. With no prices at all, the limit can't be estimated and does nothing.
 
 ## What is on the AI usage page?
 <!-- id: usage-log; pages: /settings/usage /settings/usage/ -->
