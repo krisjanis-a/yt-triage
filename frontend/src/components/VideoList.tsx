@@ -9,6 +9,7 @@ import type { Status, VideoRow } from '../api/types';
 import { ago, dur, ytThumb } from '../lib/format';
 import { toast } from '../lib/toast';
 import { Icon, PlayIcon } from './Icon';
+import { ListenBadge, listenTitle } from './Listen';
 import { CommentButton } from './CommentBox';
 import { VideoRatingSelect } from './RatingSelect';
 import { WatchedButton } from './WatchedButton';
@@ -16,7 +17,7 @@ import { Avatar, Score, VerdictBadge } from './ui';
 import '../styles/videolist.css';
 import type { Layout } from '../lib/prefs';
 
-type Local = Partial<Pick<VideoRow, 'status' | 'watched_at' | 'watched_pct' | 'user_rating'>> & { leaving?: boolean; gone?: boolean };
+type Local = Partial<Pick<VideoRow, 'status' | 'watched_at' | 'watched_pct' | 'user_rating' | 'listen' | 'listen_by'>> & { leaving?: boolean; gone?: boolean };
 type Row = VideoRow & Local;
 
 /** Whether a video with this status / watched flag belongs in the list for the "show" filter. */
@@ -91,7 +92,8 @@ export function VideoList({ rows, filters, plTitle, stale, layout = 'list' }: {
     clearTimeout(timers.current[v.id]);
     const status = p.status ?? v.status;
     const watched = !!('watched_at' in p ? p.watched_at : v.watched_at);
-    if (fits(filters.show, status, watched)) {
+    const listen = 'listen' in p ? p.listen : v.listen;
+    if (fits(filters.show, status, watched) && (!filters.listen || listen === 1)) {
       leftOf(filters).delete(v.id);
       patch(v.id, { ...p, leaving: false, gone: false });
     } else {
@@ -142,6 +144,16 @@ export function VideoList({ rows, filters, plTitle, stale, layout = 'list' }: {
     });
   };
 
+  /** Your own listenable toggle: flips what the card shows now (AI guess, channel default or your earlier choice). */
+  const toggleListen = async (v: Row) => {
+    const prev = { listen: v.listen, listen_by: v.listen_by };
+    const on = v.listen !== 1;
+    place(v, { listen: on ? 1 : 0, listen_by: 'you' });  // leaves a Listenable-only list when switched off
+    if (await save(v.id, { listenable: on }, prev)) {
+      toast(on ? 'Marked listenable' : 'Marked as needing the screen', { type: 'success', ms: 3000 });
+    }
+  };
+
   const watch = (v: Row) => {
     window.open(`/out/${v.id}`, '_blank', 'noopener');
     if (!v.watched_at) void setWatched(v, true, { saved: true });
@@ -190,13 +202,14 @@ export function VideoList({ rows, filters, plTitle, stale, layout = 'list' }: {
         <VideoCard key={v.id} v={v} selected={i === sel} filters={filters} plTitle={plTitle}
           onSelect={() => setSel(i)} onWatch={() => watch(v)} onWatched={() => void setWatched(v, !v.watched_at)}
           onPct={(p) => void setPct(v, p)}
-          onHide={() => void toggleHidden(v)} onRated={(r) => patch(v.id, { user_rating: r })} />
+          onHide={() => void toggleHidden(v)} onRated={(r) => patch(v.id, { user_rating: r })}
+          onListen={() => void toggleListen(v)} />
       ))}
     </div>
   );
 }
 
-function VideoCard({ v, selected, filters, plTitle, onSelect, onWatch, onWatched, onPct, onHide, onRated }: {
+function VideoCard({ v, selected, filters, plTitle, onSelect, onWatch, onWatched, onPct, onHide, onRated, onListen }: {
   v: Row;
   selected: boolean;
   filters: VideoFilters;
@@ -207,6 +220,7 @@ function VideoCard({ v, selected, filters, plTitle, onSelect, onWatch, onWatched
   onPct: (pct: number | null) => void;
   onHide: () => void;
   onRated: (r: number | null) => void;
+  onListen: () => void;
 }) {
   const hidden = v.status === 'hidden';
   const cls = ['vid', hidden && 'dim', v.leaving && 'leaving', selected && 'sel'].filter(Boolean).join(' ');
@@ -225,6 +239,7 @@ function VideoCard({ v, selected, filters, plTitle, onSelect, onWatch, onWatched
         </h3>
         <div className="meta">
           <VerdictBadge v={v.verdict} /> <Score s={v.score} title="triage score" />
+          <ListenBadge listen={v.listen} by={v.listen_by} />
           {v.published_at && <><span className="sep" /><span title={v.published_at.slice(0, 10)}>{ago(v.published_at)}</span></>}
           {v.sources.map((src) => {
             const label = src === 'sub' ? 'Subscription' : src === 'history' ? 'Watch History' : plTitle[src] ?? src;
@@ -261,6 +276,10 @@ function VideoCard({ v, selected, filters, plTitle, onSelect, onWatch, onWatched
           <Link className="btn" to={`/video/${v.id}`}>{v.has_summary ? 'Read summary' : 'Details'}</Link>
           <VideoRatingSelect videoId={v.id} rating={v.user_rating} onSaved={onRated} />
           <CommentButton videoId={v.id} title={v.title} />
+          <button className={`ghost listen-btn ${v.listen === 1 ? 'cur' : ''}`} onClick={onListen} aria-pressed={v.listen === 1}
+            title={`${listenTitle(v.listen, v.listen_by)}. Click to mark it ${v.listen === 1 ? 'as needing the screen' : 'listenable'}`}>
+            🎧
+          </button>
           <WatchedButton watched={!!v.watched_at} pct={v.watched_pct ?? null} onToggle={onWatched} onPct={onPct} />
           <button className={`ghost ${hidden ? 'cur' : ''}`} onClick={onHide}
             title={hidden ? 'Put it back in the Feed' : 'Not interested: it leaves the Feed'}>

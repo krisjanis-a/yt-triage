@@ -33,6 +33,7 @@ function useFilters(): VideoFilters {
     order: p.get('order') || 'score',
     max_min: Number(p.get('max_min') || 0),
     channel: '',
+    listen: p.get('listen') === 'yes' ? 'yes' : '',
   }), [p]);
 }
 
@@ -46,6 +47,7 @@ function feedUrl(f: VideoFilters, change: Partial<VideoFilters>) {
   if (n.q) p.set('q', n.q);
   if (n.order !== 'score') p.set('order', n.order);
   if (n.max_min) p.set('max_min', String(n.max_min));
+  if (n.listen) p.set('listen', n.listen);
   const s = p.toString();
   return s ? `/feed?${s}` : '/feed';
 }
@@ -64,7 +66,7 @@ export function InboxPage() {
   useManualRefreshPrompt(refresh);
 
   const set = (change: Partial<VideoFilters>) => navigate(feedUrl(f, change));
-  const everything = f.verdict === 'all' && f.show === 'all' && !(f.source || f.q || f.max_min);
+  const everything = f.verdict === 'all' && f.show === 'all' && !(f.source || f.q || f.max_min || f.listen);
   const plTitle = useMemo(() => Object.fromEntries(sources.map((s) => [s.id, s.title])), [sources]);
 
   return (
@@ -103,6 +105,12 @@ export function InboxPage() {
             <option value={0}>Any length</option>
             {[10, 20, 30, 60].map((m) => <option key={m} value={m}>Under {m} min</option>)}
           </select>
+          <button type="button" className={`listen-filter ${f.listen ? 'cur' : ''}`} aria-pressed={!!f.listen}
+            onClick={() => set({ listen: f.listen ? '' : 'yes' })}
+            title={f.listen ? 'Show every video again' : 'Only videos that work as audio, like a podcast'}>
+            🎧 Listenable
+          </button>
+          <HelpTip id="listenable" label="What does Listenable mean?" />
         </form>
         <span className="spacer" />
         <KeyboardHelp />

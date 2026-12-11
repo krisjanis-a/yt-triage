@@ -6,6 +6,7 @@ import type { ChannelDetail } from '../api/types';
 import { CommentBox } from '../components/CommentBox';
 import { Icon } from '../components/Icon';
 import { LayoutToggle } from '../components/LayoutToggle';
+import { ChannelListenSelect } from '../components/Listen';
 import { RatingSelect } from '../components/RatingSelect';
 import { Async, Avatar, Dots, LoadMore, useTitle } from '../components/ui';
 import { KeyboardHelp, VideoList } from '../components/VideoList';
@@ -55,6 +56,7 @@ function ChannelView({ c }: { c: ChannelDetail }) {
         </div>
         <div className="ctrl">
           <RatingSelect channelId={c.id} rating={c.rating} onSaved={refresh} />
+          <ChannelListenSelect channelId={c.id} value={c.listenable} onSaved={refresh} />
           <a className="btn" href={yt} target="_blank" rel="noopener"><Icon name="external" className="i sm" />YouTube</a>
         </div>
       </section>
@@ -72,7 +74,7 @@ function ChannelVideos({ channelId }: { channelId: string }) {
   const [show, setShow] = useState('all');
   const [order, setOrder] = useState('newest');
   const [layout, setLayout] = usePref('channel.layout', 'list', LAYOUTS);
-  const f: VideoFilters = { verdict: 'all', source: '', show, q: '', order, max_min: 0, channel: channelId };
+  const f: VideoFilters = { verdict: 'all', source: '', show, q: '', order, max_min: 0, channel: channelId, listen: '' };
   const q = useVideos(f);
   const { data: sources = [] } = useSources();
   const plTitle = useMemo(() => Object.fromEntries(sources.map((s) => [s.id, s.title])), [sources]);

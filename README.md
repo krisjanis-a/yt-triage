@@ -245,6 +245,8 @@ change Watch Later at all and allows only about 200 playlist inserts a day.
   UI on http://localhost:5173 against the running server · `make typecheck`
 - `yttriage run [--no-scheduler]`: web UI plus background polling
 - `yttriage poll` · `yttriage triage [--limit N]`
+- `yttriage listen-backfill [--limit N] [--yes]`: guess "listenable" for open Watch/Summary videos triaged before it
+  existed (LLM calls; without `--yes` it only shows the count and the cost estimate)
 - `yttriage import-wl` · `yttriage import-playlist <url>` · `yttriage import-subs subscriptions.csv`
 - `yttriage import-history watch-history.json|takeout.zip` · `yttriage sync-history [--limit 1000]`
 - `yttriage enrich-history` · `yttriage embed-history [--limit N]`

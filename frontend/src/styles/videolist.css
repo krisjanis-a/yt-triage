@@ -39,6 +39,9 @@
   .actions button.ghost.cur { background:color-mix(in srgb, var(--accent) 16%, transparent);
                               border-color:color-mix(in srgb, var(--accent) 55%, transparent); color:var(--fg); }
   .actions a.btn { padding:5px 12px; }
+  .actions button.ghost.listen-btn { padding:4px 9px; }
+  .actions button.ghost.listen-btn:not(.cur) { filter:grayscale(1); opacity:.75; }
+  .meta .badge.listen { background:color-mix(in srgb, var(--accent) 18%, transparent); margin-left:2px; }
   .actions a.btn.watch-btn { background:var(--brand); color:var(--brand-ink); }
   .actions a.btn.watch-btn:hover { background:#c81e23; }
   @media (max-width: 900px) { .thumb { width:200px; } .vid h3 { font-size:15px; } }

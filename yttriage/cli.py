@@ -30,6 +30,9 @@ def main():
     sub.add_parser("poll", help="check subscriptions once (no triage)")
     t = sub.add_parser("triage", help="triage untriaged videos")
     t.add_argument("--limit", type=int)
+    lb = sub.add_parser("listen-backfill", help="guess 'listenable' for open Watch/Summary videos triaged before it existed")
+    lb.add_argument("--limit", type=int)
+    lb.add_argument("--yes", action="store_true", help="run it (without: only show how many videos and the estimate)")
     sub.add_parser("import-wl", help="import Watch Later (needs cookies file)")
     ip = sub.add_parser("import-playlist", help="import a playlist by URL")
     ip.add_argument("url")
@@ -105,6 +108,19 @@ def main():
     elif args.cmd == "triage":
         from . import triage
         out = triage.run(conn, cfg, limit=args.limit, progress=lambda m: print(m, flush=True))
+    elif args.cmd == "listen-backfill":
+        from . import triage
+        ids = triage.backfill_ids(conn)[:args.limit or None]
+        model = cfg["llm"]["triage_model"]
+        chars = sum(len(triage._listen_block(r)) for r in conn.execute(
+            "SELECT * FROM videos WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(ids),)))
+        batches = -(-len(ids) // triage.LISTEN_BATCH)
+        est = {"input": chars // 4 + batches * 250, "output": len(ids) * 20}  # ~4 chars/token; prompt; JSON per video
+        price = usage.cost(cfg, model, {"input_tokens": est["input"], "output_tokens": est["output"]})
+        print(f"{len(ids)} videos, {batches} calls to {model}, ~{est['input']} input + ~{est['output']} output tokens"
+              + (f", about ${price:.2f}" if price is not None else " (model has no price in config)"), flush=True)
+        out = (triage.listen_pass(conn, cfg, ids, progress=lambda m: print(m, flush=True)) if args.yes
+               else {"dry_run": True, "hint": "add --yes to run it"})
     elif args.cmd == "import-wl":
         out = core.import_playlist(conn, cfg, "WL")
     elif args.cmd == "import-playlist":

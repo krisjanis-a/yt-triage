@@ -5,7 +5,7 @@ from fastapi.responses import PlainTextResponse
 from .. import core, db, runner
 from ..config import load_config
 from ..youtube import links as linkmod
-from .deps import AVATAR_SQL, conn, json_list, parse_pct, parse_rating, render_md, row, rows
+from .deps import AVATAR_SQL, conn, json_list, parse_bool3, parse_pct, parse_rating, render_md, row, rows
 
 router = APIRouter(tags=["videos"])
 
@@ -15,14 +15,15 @@ ORDERS = {"score": "v.score IS NULL, v.score DESC, v.published_at DESC, v.id",
           "newest": "v.published_at DESC, v.id", "oldest": "v.published_at ASC, v.id",
           "shortest": "v.duration_s IS NULL, v.duration_s ASC, v.id", "position": "s.position ASC, v.id"}
 LIST_COLS = ("v.id, v.title, v.channel_id, v.channel_title, v.published_at, v.duration_s, v.verdict, v.score, v.reason, "
-             "v.topics, v.status, v.user_rating, v.watched_at, v.watched_pct")
+             f"v.topics, v.status, v.user_rating, v.watched_at, v.watched_pct, {db.LISTEN_SQL} AS listen, "
+             f"{db.LISTEN_BY_SQL} AS listen_by")
 # Feed "show" filter
 SHOWS = {"unwatched": db.OPEN_SQL, "watched": "v.watched_at IS NOT NULL", "hidden": "v.status='hidden'", "all": ""}
 
 
 @router.get("/videos")
 def list_videos(verdict: str = "watch", source: str = "", show: str = "unwatched", q: str = "", order: str = "score",
-                max_min: int = 0, channel: str = "", page: int = 1, offset: int | None = None):
+                max_min: int = 0, channel: str = "", listen: str = "", page: int = 1, offset: int | None = None):
     """Paged by offset (infinite scroll: the client sends how many still-matching rows it already has);
     page is the older page-number form of the same thing."""
     page = max(1, page)
@@ -43,6 +44,8 @@ def list_videos(verdict: str = "watch", source: str = "", show: str = "unwatched
     if channel:
         where.append("v.channel_id=?")
         args.append(channel)
+    if listen == "yes":  # fine as audio only (your toggle, the channel default or the AI guess)
+        where.append(f"{db.LISTEN_SQL}=1")
     if max_min:
         where.append("v.duration_s <= ?")
         args.append(max_min * 60)
@@ -84,11 +87,15 @@ def get_video(vid: str):
         summary = row(db.summary_of(c, vid))
         t = row(c.execute("SELECT language, is_generated, error, snippets IS NOT NULL AS ok FROM transcripts "
                           "WHERE video_id=?", (vid,)).fetchone())
+        listen, listen_by = c.execute(f"SELECT {db.LISTEN_SQL}, {db.LISTEN_BY_SQL} FROM videos v WHERE v.id=?",
+                                      (vid,)).fetchone()
         data = {
-            "video": {**v, "topics": json_list(v.get("topics")), "tags": json_list(v.get("tags"))},
+            "video": {**v, "topics": json_list(v.get("topics")), "tags": json_list(v.get("tags")),
+                      "listen": listen, "listen_by": listen_by},
             "channel_thumb": avatar,
             "channel_rating": db.channel_rating(c, v["channel_id"]) if v["channel_id"] else None,
             "channel_note": db.channel_note(c, v["channel_id"]) if v["channel_id"] else "",
+            "channel_listen": db.channel_listen(c, v["channel_id"]) if v["channel_id"] else None,
             "links": ex["links"], "chapters": ex["chapters"],
             "comments": [{"author": r["author"], "likes": r["likes"], "text": r["text"]} for r in db.comments_of(c, vid, 20)],
             "summary": {"html": render_md(summary["markdown"]), "model": summary["model"],
@@ -112,6 +119,9 @@ def update_video(vid: str, body: dict = Body(...)):
             c.execute("UPDATE videos SET user_rating=? WHERE id=?", (parse_rating(body["user_rating"]), vid))
         if "verdict" in body:  # manual override
             db.set_triage(c, vid, body["verdict"], body.get("score"), body.get("reason", "set by you"), None, "user")
+        if "listenable" in body:  # your override: true / false, or '' / None = back to the channel default / AI guess
+            v = parse_bool3(body["listenable"])
+            c.execute("UPDATE videos SET user_listenable=? WHERE id=?", (None if v is None else int(v), vid))
         if "notes" in body:
             c.execute("UPDATE videos SET notes=? WHERE id=?", (str(body["notes"])[:5000], vid))
         # watched videos leave the Feed's default view; watched_pct (1-100, '' = unknown) also marks it watched

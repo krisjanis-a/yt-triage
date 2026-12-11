@@ -6,6 +6,7 @@ import { keys, queryClient, useAction, useSources, useVideo } from '../api/queri
 import type { Status, Verdict, VideoDetail } from '../api/types';
 import { CommentBox } from '../components/CommentBox';
 import { PlayIcon } from '../components/Icon';
+import { ListenSeg, listenTitle } from '../components/Listen';
 import { RatingSelect, VideoRatingSelect } from '../components/RatingSelect';
 import { WatchedButton } from '../components/WatchedButton';
 import { Async, Avatar, Dots, Score, useTitle, VerdictBadge } from '../components/ui';
@@ -37,6 +38,8 @@ function VideoView({ d }: { d: VideoDetail }) {
           ...old.video,
           ...('verdict' in body ? { verdict: body.verdict as Verdict, triaged_by: 'user' } : {}),
           ...('status' in body ? { status: body.status as Status } : {}),
+          ...('listenable' in body && body.listenable !== null
+            ? { listen: body.listenable ? 1 : 0, listen_by: 'you' as const } : {}),
           ...('watched' in body ? { watched_at: body.watched ? new Date().toISOString() : null, watched_pct: null } : {}),
           ...('watched_pct' in body && !('watched' in body)
             ? { watched_at: old.video.watched_at ?? new Date().toISOString(),
@@ -143,6 +146,12 @@ function VideoView({ d }: { d: VideoDetail }) {
             <button className="ghost" onClick={() => void retriage()} title="Run the triage model again for this video">Re-triage</button>
           </div>
           {v.reason && <p>{v.reason} <span className="muted small">— {v.triaged_by}</span></p>}
+          <div className="row listen-row">
+            <strong>Listenable</strong>
+            <span className="muted small">{listenTitle(v.listen, v.listen_by)}</span>
+            <span className="spacer" />
+            <ListenSeg listen={v.listen} by={v.listen_by} onSet={(x) => update.mutate({ listenable: x })} />
+          </div>
         </section>
 
         <section className="card" data-tour="vpage.comment">

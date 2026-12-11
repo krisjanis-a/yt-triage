@@ -52,6 +52,11 @@ CREATE TABLE IF NOT EXISTS channel_notes (  -- your comment on a channel, follow
     note TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS channel_listen (  -- your "listenable" default for a channel's videos, followed or not
+    channel_id TEXT PRIMARY KEY,
+    listenable INTEGER NOT NULL CHECK (listenable IN (0, 1)),  -- 1 = mostly fine as audio, 0 = needs the screen
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS channel_avatars (  -- avatar URL cache for channels you don't follow (URLs only, no files)
     channel_id TEXT PRIMARY KEY,
     thumb TEXT NOT NULL DEFAULT '',       -- '' = looked up, none found
@@ -327,6 +332,12 @@ def _migrate(conn):
     if "user_rating" not in vcols:  # your 0-10 rating of the video; no score effect yet, the LLM can read it
         conn.execute("ALTER TABLE videos ADD COLUMN user_rating INTEGER CHECK (user_rating BETWEEN 0 AND 10)")
         conn.commit()
+    if "listenable" not in vcols:  # AI guess: fine as audio only (podcast-style) = 1, needs the screen = 0
+        conn.execute("ALTER TABLE videos ADD COLUMN listenable INTEGER CHECK (listenable IN (0, 1))")
+        conn.commit()
+    if "user_listenable" not in vcols:  # your own override of it; NULL = not set (channel default, then AI guess)
+        conn.execute("ALTER TABLE videos ADD COLUMN user_listenable INTEGER CHECK (user_listenable IN (0, 1))")
+        conn.commit()
     # Saved and Done are gone: Done meant "opened on YouTube" -> watched; Saved -> back to normal. Thumbs are dropped.
     if conn.execute("SELECT 1 FROM videos WHERE status IN ('saved','done') OR user_verdict IS NOT NULL LIMIT 1").fetchone():
         conn.execute("UPDATE videos SET watched_at=coalesce(watched_at, ?) WHERE status='done'", (now(),))
@@ -412,6 +423,37 @@ def set_channel_note(conn, channel_id: str, note: str):
                         ON CONFLICT(channel_id) DO UPDATE SET note=excluded.note, updated_at=excluded.updated_at""",
                      (channel_id, note, now()))
     conn.commit()
+
+
+# ── listenable ──
+
+_CHANNEL_LISTEN = "(SELECT cl.listenable FROM channel_listen cl WHERE cl.channel_id=v.channel_id)"
+# whether a video works as audio only: your own toggle, else the channel default, else the AI guess (NULL = unknown)
+LISTEN_SQL = f"coalesce(v.user_listenable, {_CHANNEL_LISTEN}, v.listenable)"
+LISTEN_BY_SQL = (f"CASE WHEN v.user_listenable IS NOT NULL THEN 'you' WHEN {_CHANNEL_LISTEN} IS NOT NULL THEN 'channel' "
+                 "WHEN v.listenable IS NOT NULL THEN 'ai' END")
+
+
+def channel_listen(conn, channel_id: str) -> bool | None:
+    r = conn.execute("SELECT listenable FROM channel_listen WHERE channel_id=?", (channel_id,)).fetchone()
+    return None if r is None else bool(r["listenable"])
+
+
+def set_channel_listen(conn, channel_id: str, listenable: bool | None):
+    """True/False = default for this channel's videos; None = no default (each video's AI guess)."""
+    if listenable is None:
+        conn.execute("DELETE FROM channel_listen WHERE channel_id=?", (channel_id,))
+    else:
+        conn.execute("""INSERT INTO channel_listen(channel_id, listenable, updated_at) VALUES(?,?,?)
+                        ON CONFLICT(channel_id) DO UPDATE SET listenable=excluded.listenable, updated_at=excluded.updated_at""",
+                     (channel_id, int(bool(listenable)), now()))
+    conn.commit()
+
+
+def set_listenable(conn, vid: str, listenable: bool | None):
+    """The AI's guess (triage); a no-op for None."""
+    if listenable is not None:
+        conn.execute("UPDATE videos SET listenable=? WHERE id=?", (int(bool(listenable)), vid))
 
 
 # ── videos ──

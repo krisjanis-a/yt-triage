@@ -5,7 +5,7 @@ from fastapi import APIRouter, Body, File, HTTPException, UploadFile
 from .. import core, db, runner
 from ..config import load_config
 from ..youtube import oauth
-from .deps import AVATAR_SQL, conn, parse_rating, row, rows
+from .deps import AVATAR_SQL, conn, parse_bool3, parse_rating, row, rows
 
 router = APIRouter(tags=["channels"])
 
@@ -61,6 +61,7 @@ def get_channel(cid: str):
                "origin": ch and ch["origin"], "last_polled": ch and ch["last_polled"],
                "last_error": ch and ch["last_error"],
                "rating": db.channel_rating(c, cid), "note": db.channel_note(c, cid),
+               "listenable": db.channel_listen(c, cid),
                **{k: stats[k] or 0 for k in stats if k != "avg_rating"}, "avg_rating": stats["avg_rating"]}
     return out
 
@@ -76,6 +77,8 @@ def update_channel(cid: str, body: dict = Body(...)):
             if body.get("apply"):  # re-apply to this channel's open videos (not ones you set a verdict on)
                 c.execute(f"""UPDATE videos SET verdict=NULL WHERE channel_id=? AND {db.OPEN_SQL.replace('v.', '')}
                                AND coalesce(triaged_by, '') <> 'user'""", (cid,))
+        if "listenable" in body:  # default for this channel's videos; '' / None = none (each video's AI guess)
+            db.set_channel_listen(c, cid, parse_bool3(body["listenable"]))
         if "note" in body:
             db.set_channel_note(c, cid, str(body["note"]))
         c.commit()

@@ -38,6 +38,7 @@
   .acts select.rate { font-size:13px; padding:6px 12px; }
 
   .triage p { margin:8px 0 0; }
+  .triage .listen-row { margin-top:10px; padding-top:10px; border-top:1px solid var(--line); }
   .seg { display:inline-flex; border-radius:var(--pill); background:var(--raised); overflow:hidden; }
   .seg button { border-radius:0; background:transparent; border-right:1px solid var(--line); font-size:13px; padding:4px 12px; }
   .seg button:last-child { border-right:0; }

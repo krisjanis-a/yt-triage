@@ -106,6 +106,17 @@ def parse_pct(v) -> int | None:
     return r
 
 
+def parse_bool3(v) -> bool | None:
+    """Yes / no / not set: true/false (or 1/0), '' / None = not set."""
+    if v in (None, ""):
+        return None
+    if v in (True, 1, "1", "true", "yes"):
+        return True
+    if v in (False, 0, "0", "false", "no"):
+        return False
+    raise HTTPException(400, "expected true, false or empty")
+
+
 def parse_rating(v) -> int | None:
     """'' / None = unrated; otherwise an integer 0-10."""
     if v in (None, ""):

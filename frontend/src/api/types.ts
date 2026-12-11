@@ -31,6 +31,9 @@ export interface Source {
   item_count: number | null;
 }
 
+/** who decided "listenable": your own toggle, the channel default, or the AI's guess */
+export type ListenBy = 'you' | 'channel' | 'ai';
+
 export interface VideoRow {
   id: string;
   title: string | null;
@@ -47,6 +50,9 @@ export interface VideoRow {
   watched_at: string | null;
   /** how much of it you watched, 1-100; null = unknown (watch time assumes a default) */
   watched_pct: number | null;
+  /** fine as audio only: 1 yes, 0 needs the screen, null unknown; listen_by says who decided it */
+  listen: number | null;
+  listen_by: ListenBy | null;
   has_summary: boolean;
   channel_thumb: string;
   sources: string[];
@@ -78,6 +84,7 @@ export interface VideoDetail {
   channel_thumb: string;
   channel_rating: number | null;
   channel_note: string;
+  channel_listen: boolean | null;
   links: Link[];
   chapters: { ts: string; title: string }[];
   comments: { author: string; likes: number; text: string }[];
@@ -112,6 +119,8 @@ export interface ChannelDetail {
   last_error: string | null;
   rating: number | null;
   note: string;
+  /** default "listenable" for this channel's videos; null = none (each video's AI guess) */
+  listenable: boolean | null;
   n: number;
   n_watched: number;
   n_watch: number;

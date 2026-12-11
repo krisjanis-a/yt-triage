@@ -62,6 +62,7 @@ export type VideoFilters = {
   order: string;
   max_min: number;
   channel: string;
+  listen: string;  // '' (any) | yes (fine as audio only)
 };
 
 export const keys = {

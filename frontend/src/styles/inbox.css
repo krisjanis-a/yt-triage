@@ -13,6 +13,9 @@
   .filters { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px; }
   .filters form { display:flex; flex-wrap:wrap; gap:8px; margin:0; }
   .filters select { font-size:13px; }
+  .filters .listen-filter { font-size:13px; }
+  .filters .listen-filter.cur { background:color-mix(in srgb, var(--accent) 22%, transparent);
+                                border-color:color-mix(in srgb, var(--accent) 55%, transparent); }
   .tally { margin:4px 0 16px; }
   .pager { display:flex; gap:8px; justify-content:center; align-items:center; margin:20px 0; }
 }

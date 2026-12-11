@@ -35,9 +35,21 @@ profile change keeps your own verdicts.
 - **Source**: subscriptions, watch history or one imported playlist (e.g. Watch Later).
 - **Sort**: score, newest, oldest, shortest, or playlist position.
 - **Length**: any, or under 10/20/30/60 minutes.
+- **🎧 Listenable**: only videos that work as audio, like a podcast.
 
 **Show all** switches to every video; **Default view** goes back to Watch + not watched.
 The filters live in the address, so you can bookmark a view.
+
+## What does Listenable (🎧) mean?
+<!-- id: listenable; pages: /feed /video/ /channel/ -->
+A listenable video works as audio only: you can play it in the background like a podcast or audiobook (interviews,
+talks, commentary). It is separate from the verdict, so a **Watch** or a **Summary** video can both be listenable.
+- The AI guesses it at triage from the title, description, channel and length. It doesn't see the video, so it can be wrong.
+- Press **🎧** on a card, or **🎧 yes** / **needs screen** on the video page, to set it yourself. **auto** goes back
+  to the guess.
+- On a channel page, **🎧 Mostly listenable** or **Mostly needs screen** sets it for all that channel's videos.
+  A video's own setting still wins.
+- Press **🎧 Listenable** in the Feed filters to get your listening queue.
 
 ## What happens when I press Watch?
 <!-- id: watch-button; pages: /feed /video/ -->
