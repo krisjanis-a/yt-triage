@@ -232,6 +232,8 @@ class OpenAICompatProvider(Provider):
             body["reasoning_effort"] = "none"
         elif effort and self.native and key not in _NO_EFFORT:
             body["reasoning_effort"] = effort
+        if self.native:
+            body["prompt_cache_key"] = cache_key()
         return body
 
     def _retry_without(self, body: dict, status: int, text: str) -> bool:
@@ -354,7 +356,7 @@ class OpenAICompatProvider(Provider):
         guard(self.cfg)
         key = (self.base_url, model)
         body = {"model": model, "instructions": instructions, "input": items, "tools": tools,
-                "max_output_tokens": max_tokens, "stream": True, "store": False}
+                "max_output_tokens": max_tokens, "stream": True, "store": False, "prompt_cache_key": cache_key()}
         if effort and key not in _NO_EFFORT:
             body["reasoning"] = {"effort": effort}
             body["include"] = ["reasoning.encrypted_content"]
@@ -482,6 +484,12 @@ class OpenAICompatProvider(Provider):
 
     def text(self, system, user, model, effort="medium", max_tokens=16000):
         return self._call(system, user, model, max_tokens, effort)
+
+
+def cache_key() -> str:
+    """OpenAI prompt_cache_key: one per feature (triage, chat, ...), so requests that share a long prompt start are
+    routed to the same cache. Only a routing hint: it never changes the answer."""
+    return "yttriage-" + str(usage.current().get("feature") or "other")
 
 
 def get(cfg: dict) -> Provider:
