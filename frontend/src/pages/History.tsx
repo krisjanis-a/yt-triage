@@ -387,7 +387,8 @@ function ExportBox({ e, job }: { e: HistoryExport; job: (path: string) => Promis
   const last = e.last_import;
   return (
     <div className="export" data-tour="history.export">
-      <div className="cov"><b>Daily Google export</b> · every {e.every_hours} h</div>
+      <div className="cov"><b>Daily Google export</b> · every {e.every_hours} h
+        <HelpTip id="google-reconnect" label="Shares the Google app with the subscription sync" /></div>
       <p className={`small ${e.error ? 'err' : 'muted'}`}>
         {e.error || (e.pending_since
           ? `Google is preparing an export (started ${localtime(e.pending_since)}).`
@@ -407,7 +408,6 @@ function ExportBox({ e, job }: { e: HistoryExport; job: (path: string) => Promis
             {e.pending_since ? 'Check export now' : 'Export now'}
           </button>}
       <button className="ghost" onClick={() => void disconnect()}>Disconnect</button>
-      <HelpTip id="google-reconnect" label="Shares the Google app with the subscription sync" />
     </div>
   );
 }
