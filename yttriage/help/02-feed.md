@@ -19,8 +19,9 @@ scores within your library; they are not a fixed scale.
 ## Why did a video get this verdict?
 <!-- id: why-verdict; pages: /feed /video/ -->
 The line under each card is the AI's reason. The AI only sees cheap signals: title, channel, length, the start of
-the description, a few top comments, your channel rating and your interest profile. It never watches the video.
-If verdicts keep missing, improve the **Interest profile** or rate the channel. To check a single video again, open
+the description, a few top comments, your channel rating and comment, your interest profile, what it learned
+about you, and your ratings of comparable videos. It never watches the video.
+If verdicts keep missing, improve the **Interest profile**, rate the channel, or rate and comment on a few videos. To check a single video again, open
 it and press **Re-triage**.
 
 ## How do I change a verdict myself?
@@ -85,14 +86,16 @@ Use the layout buttons at the right of the filter row: list, 3 per row or 5 per 
 
 ## What does the rating on a video card do?
 <!-- id: video-rating; pages: /feed /video/ /history -->
-**☆ Rate** is your own 0–10 rating of that video. It is kept for later evaluation and does not re-triage
-anything. It is different from a **channel** rating, which does change triage.
+**☆ Rate** is your own 0–10 rating of that video. The AI learns from it: it shapes
+[What the AI learned](/help#learned-profile), and when a new video looks comparable (same channel, or similar in
+meaning), triage sees your rating as an example. Rating doesn't re-triage the video itself.
 
 ## What is the Comment button on a card?
 <!-- id: video-comment; pages: /feed /video/ /history /curate /channel/ -->
 **Comment** on a card in the Feed, a channel, History or the curator opens a small window with your private note
 on that video. Press **Save** (or **Ctrl + Enter**); clear the text and save to remove it. On a video page the
-**My comment** box saves when you click away. Notes are kept for later AI evaluation and never posted to YouTube.
+**My comment** box saves when you click away. The AI learns from your comments, the strongest hint of what you
+liked or not; they are never posted to YouTube.
 Commenting on a History video that isn't in yt-triage yet adds it, like rating does.
 
 ## Why are some videos Not triaged?

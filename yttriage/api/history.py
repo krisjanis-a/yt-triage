@@ -270,7 +270,7 @@ def history_rate(vid: str, body: dict = Body(...)):
             added = _track(c, vid)
         elif db.video(c, vid) is None:
             return {"ok": True, "added": False}
-        c.execute("UPDATE videos SET user_rating=? WHERE id=?", (rating, vid))
+        db.set_video_rating(c, vid, rating)
         c.commit()
     return {"ok": True, "added": added}
 

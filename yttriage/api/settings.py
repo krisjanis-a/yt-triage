@@ -5,9 +5,9 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Body, HTTPException
 
-from .. import config, core, db, llm, llm_models, profile_suggest, runner, usage
+from .. import config, core, db, llm, llm_models, profile_suggest, runner, taste, usage
 from ..config import cookies_path, load_config, youtube_api_key
-from .deps import conn, nav_counts, rows
+from .deps import conn, nav_counts, render_md, rows
 
 router = APIRouter(tags=["settings"])
 
@@ -184,6 +184,21 @@ def make_suggestions():
     if not llm.ai_enabled(load_config()):
         raise HTTPException(409, "AI is switched off (kill switch)")
     return {"started": runner.start("profile_suggest", "Profile suggestions", runner.profile_suggest_job)}
+
+
+@router.get("/settings/profile/learned")
+def get_learned():
+    """What the AI learned about you, whether your data changed since, and how often triage agrees with your ratings."""
+    with conn() as c:
+        st = taste.status(c, load_config())
+    return {**st, "html": render_md(st["text"]) if st["text"] else ""}
+
+
+@router.post("/settings/profile/learned")
+def make_learned():
+    if not llm.ai_enabled(load_config()):
+        raise HTTPException(409, "AI is switched off (kill switch)")
+    return {"started": runner.start("taste", "Learn from your ratings", runner.taste_job)}
 
 
 @router.post("/settings/profile/suggestions/{sid}/resolve")

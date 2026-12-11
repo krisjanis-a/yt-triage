@@ -192,7 +192,9 @@ def generate(conn, cfg: dict) -> dict:
     llm.guard(cfg)
     f = facts(conn)
     with usage.tag(feature="chat", ref="chat:prompts"):
-        out = llm.get(cfg).json(SYSTEM.format(profile=db.profile(conn) or "(empty)"),
+        from . import taste
+        profile = (db.profile(conn) or "(empty)") + taste.section(taste.prompt_text(conn, cfg))
+        out = llm.get(cfg).json(SYSTEM.format(profile=profile),
                                 "Facts about the library:\n" + _render(f), SCHEMA, help_model(cfg),
                                 effort="low", max_tokens=2000)
     llm.guard(cfg)  # discard an answer that arrived after the kill switch was flipped

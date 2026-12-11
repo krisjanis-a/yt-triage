@@ -461,6 +461,24 @@ export interface ProfileSuggestions {
   evidence: Record<string, number>;
 }
 
+export interface AgreementStats {
+  rated: number;
+  agree: number;
+  big_miss: number;
+}
+
+/** What the AI learned about you (taste.py): summary, whether your data changed since, agreement with your ratings. */
+export interface LearnedProfile {
+  text: string;
+  html: string;
+  generated_at: string | null;
+  model: string;
+  evidence: Record<string, number>;
+  enabled: boolean;
+  stale: boolean;
+  agreement: { all: AgreementStats; last_30_days: AgreementStats };
+}
+
 export interface RunRow {
   id: number;
   kind: string;

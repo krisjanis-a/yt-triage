@@ -30,6 +30,8 @@ def _row(r) -> dict[str, Any]:
             d["watched_pct"] = r["watched_pct"]
     if r["user_rating"] is not None:
         d["user_rating"] = r["user_rating"]
+    if "notes" in r.keys() and (r["notes"] or "").strip():
+        d["user_comment"] = r["notes"][:300]
     return d
 
 
@@ -175,7 +177,14 @@ def list_playlists(conn) -> dict:
 
 
 def get_profile(conn) -> dict:
-    return {"profile": db.profile(conn)}
+    """Their own profile, plus what the app learned from their ratings, comments, playlists and history."""
+    from . import taste
+    from .config import load_config
+    out = {"profile": db.profile(conn)}
+    if learned := taste.prompt_text(conn, load_config()):
+        out["learned"] = learned
+        out["note"] = "learned is AI-written from their own data; where it disagrees with profile, profile wins."
+    return out
 
 
 RATINGS_NOTE = ("The user's own 0-10 channel ratings and comments. 0 = auto-skip and 10 = auto-watch (decided by rule); "
@@ -351,7 +360,8 @@ CHAT_TOOLS = [
                       "required": ["video_id"], "additionalProperties": False}},
     {"name": "list_playlists", "description": "Imported playlists with their ids.",
      "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
-    {"name": "get_profile", "description": "The user's interest profile used for triage.",
+    {"name": "get_profile", "description": "The user's interest profile used for triage, and what the app learned "
+     "about their taste from their ratings, comments, playlists and watch history. Call it before recommending.",
      "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
     {"name": "get_channel_ratings", "description": "The user's own 0-10 channel ratings and channel comments (read-only; unlisted = unrated).",
      "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},

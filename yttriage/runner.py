@@ -118,6 +118,8 @@ def _summary(r) -> tuple[str, str | None]:
         parts.append(f"Prompt filter: {r['matched']} of {_plural(r['candidates'], 'video')} match")
         if r.get("failed_batches"):
             warns.append(f"{r['failed_batches']} LLM batch(es) failed; those videos were not checked")
+    if "learned" in r:
+        parts.append("Updated what the AI learned about you")
     if "suggestions" in r:
         parts.append(f"Interest profile: {_plural(r['suggestions'], 'suggestion')}")
     if "imported" in r and "videos" in r:
@@ -293,6 +295,12 @@ def curate_prompt_job(c, cfg, progress, prompt: str, filters: dict) -> dict:
     from . import curate
     progress("asking the LLM")
     return curate.prompt_filter(c, cfg, prompt, filters, progress)
+
+
+def taste_job(c, cfg, progress) -> dict:
+    from . import taste
+    progress("reading your ratings, comments, playlists and history")
+    return taste.generate(c, cfg)
 
 
 def profile_suggest_job(c, cfg, progress) -> dict:

@@ -50,5 +50,5 @@ channel's first check), plus any from Watch Later and imported playlists.
 
 ## What is on a channel page?
 <!-- id: channel-page; pages: /channel/ -->
-The channel's rating, your comment on the channel (kept for later AI evaluation), and its stored videos with the
+The channel's rating, your comment on the channel (triage reads it for that channel's videos), and its stored videos with the
 same actions as the Feed.

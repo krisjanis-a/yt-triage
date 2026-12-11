@@ -16,9 +16,23 @@ New videos use the saved profile automatically. To re-judge the current queue pr
 existing videos*: it clears AI verdicts on unwatched videos (your own stay) and costs about one LLM call per 15
 videos.
 
+## What has the AI learned about me?
+<!-- id: learned-profile; pages: /settings/profile -->
+**What the AI learned** on the profile page is a short summary the AI writes from what you do: your video and
+channel ratings, your comments, your playlists, Watch Later and how far you get into the videos you open. Triage reads
+it next to your profile; where the two disagree, your profile wins. To correct it, add a rule to your profile.
+- It updates by itself before triage, at most once a day and only after your data changed. **Update now** runs it
+  at once. Each run is one LLM call (summary model).
+- Triage also gets, per video, your comment on it and on its channel, and your ratings of that channel's other
+  videos and of videos similar in meaning.
+- **Agrees with your ratings** compares AI verdicts made before you rated a video with your rating (7–10 fits
+  watch, 5–6 summary, 0–4 skip). A big miss is a skip you rated 7+ or a watch you rated 0–4.
+
+Turn it off under **Configure → Learn from your ratings, comments and playlists**.
+
 ## What are profile suggestions?
 <!-- id: profile-suggestions; pages: /settings/profile -->
-The AI reads your watch history, ratings and Feed and suggests changes to your rules: add, move or remove a rule,
+The AI reads your watch history, ratings, comments and Feed and suggests changes to your rules: add, move or remove a rule,
 or a question with answer buttons. Press the button to apply it, or **Dismiss**. One LLM call (summary model) per
 refresh.
 

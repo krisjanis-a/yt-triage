@@ -45,6 +45,7 @@ skip_shorts = true         # Shorts go straight to "skip" without an LLM call
 min_duration_s = 0         # shorter videos -> skip (0 = off)
 max_duration_s = 0         # longer videos -> skip (0 = off)
 use_comments = true        # include top comments in triage (needs YOUTUBE_API_KEY; 1 quota unit per video)
+learn = true               # triage reads what the AI learned from your ratings, comments, playlists and history
 
 [embed]
 # Semantic search ("videos about X" even when the words differ). One vector per video, stored in the DB.

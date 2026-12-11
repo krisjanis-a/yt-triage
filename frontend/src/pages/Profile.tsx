@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 
 import { post } from '../api/client';
-import { keys, queryClient, useAction, useProfileSuggestions, useSettings } from '../api/queries';
+import { keys, queryClient, useAction, useLearnedProfile, useProfileSuggestions, useSettings } from '../api/queries';
 import type { ProfileBucket, ProfileSuggestion, ProfileSuggestions } from '../api/types';
 import { Async, Spinner, useTitle } from '../components/ui';
 import { confirm } from '../lib/dialog';
@@ -183,6 +183,7 @@ function ProfileEditor({ saved }: { saved: string }) {
           </div>
         )}
         <aside>
+          <LearnedPanel />
           <SuggestionsPanel onApply={applyOne} />
           <section className="panel-card tips">
             <header><h3>How it is used</h3></header>
@@ -190,6 +191,7 @@ function ProfileEditor({ saved }: { saved: string }) {
               <li>Sent word for word to the triage AI with every batch.</li>
               <li>Be concrete: name topics, formats and creators.</li>
               <li>Channel ratings are added on their own; no need to list channels you rated.</li>
+              <li>Where <b>What the AI learned</b> disagrees with these rules, your rules win.</li>
               <li>Drag rules between sections, or use the arrows. <kbd>Ctrl</kbd> + <kbd>S</kbd> saves.</li>
             </ul>
           </section>
@@ -288,6 +290,71 @@ function BucketCard({ b, k, flash, edited, onChange, onMove }: {
           placeholder={`Add a rule, e.g. ${EXAMPLES[b][k.rules.length % EXAMPLES[b].length]}`} />
         <button type="submit" disabled={!text.trim()}>Add</button>
       </form>
+    </section>
+  );
+}
+
+// ── what the AI learned ──
+
+const LEARNED_EVIDENCE: [string, string][] = [
+  ['rated_videos', 'rated videos'], ['video_comments', 'video comments'], ['rated_channels', 'rated channels'],
+  ['channel_comments', 'channel comments'], ['playlists', 'playlists'], ['watched', 'watched videos'],
+];
+
+function LearnedPanel() {
+  const q = useLearnedProfile();
+  const live = useLiveState();
+  const running = !!live.data?.jobs.some((j) => j.key === 'taste' && j.state === 'running');
+  const aiOn = live.data?.ai_on ?? true;
+  const [open, setOpen] = useState(false);
+  const generate = async () => {
+    try {
+      const r = await post<{ started: boolean }>('/api/settings/profile/learned', {});
+      if (!r.started) toast('Already learning', { type: 'warning' });
+      kick();
+    } catch (e) {
+      toast((e as Error).message, { type: 'error' });
+    }
+  };
+  const d = q.data;
+  const ev = d ? LEARNED_EVIDENCE.filter(([k]) => d.evidence[k]).map(([k, l]) => `${num(d.evidence[k])} ${l}`) : [];
+  const a = d?.agreement.all;
+
+  return (
+    <section className="panel-card learned" data-tour="profile.learned">
+      <header>
+        <h3>What the AI learned</h3>
+        <HelpTip id="learned-profile" />
+        {d?.generated_at && !running && <span className="muted small">{ago(d.generated_at)}</span>}
+      </header>
+      {d && !d.enabled ? (
+        <p className="muted small">Learning is off (<Link to="/settings/config">Configure</Link> → Learn from your ratings).</p>
+      ) : running ? (
+        <p className="muted small"><Spinner inline /> Reading your ratings, comments, playlists and history…</p>
+      ) : !d?.text ? (
+        <p className="muted small">
+          Built from your video and channel ratings, your comments, your playlists and how far you get into videos.
+          Triage reads it next to this profile. It updates by itself, at most once a day, after your data changes.
+        </p>
+      ) : (
+        <>
+          <div className={`md small learned-text${open ? '' : ' clamp'}`} dangerouslySetInnerHTML={{ __html: d.html }} />
+          <button className="ghost small" onClick={() => setOpen((o) => !o)}>{open ? 'Show less' : 'Show all'}</button>
+          {d.stale && <p className="muted small">Your data changed since; it updates with the next triage (at most daily).</p>}
+        </>
+      )}
+      {a && a.rated > 0 && (
+        <p className="muted small" title="AI verdicts made before you rated the video. 7-10 fits watch, 5-6 summary, 0-4 skip.">
+          Agrees with your ratings: {Math.round((100 * a.agree) / a.rated)}% of {a.rated} videos · big misses: {a.big_miss}
+        </p>
+      )}
+      {d?.enabled && !running && (
+        <div className="sugg-foot">
+          <button disabled={!aiOn} onClick={() => void generate()}>{d.text ? 'Update now' : 'Learn now'}</button>
+          <span className="muted small">{aiOn ? 'One LLM call (summary model)' : 'AI is switched off'}</span>
+        </div>
+      )}
+      {ev.length > 0 && !running && <p className="panel-foot">Based on {ev.join(', ')}.</p>}
     </section>
   );
 }

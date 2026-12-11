@@ -31,7 +31,8 @@ def _conn():
 
 @server.tool()
 def get_profile() -> dict[str, Any]:
-    """The user's interest profile (what to watch / summarize / skip). Read before triaging."""
+    """The user's interest profile (what to watch / summarize / skip) and what the app learned about their taste from
+    their ratings, comments, playlists and history. Read before triaging."""
     return tools.get_profile(_conn())
 
 

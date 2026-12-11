@@ -25,6 +25,7 @@ import type {
   OutputRow,
   PendingChange,
   PlaylistsData,
+  LearnedProfile,
   ProfileSuggestions,
   ConfigData,
   LlmData,
@@ -87,6 +88,7 @@ export const keys = {
   settings: ['settings'] as const,
   runs: (kind: string) => ['settings', 'runs', kind] as const,
   profileSuggestions: ['settings', 'profile-suggestions'] as const,
+  learned: ['settings', 'profile-learned'] as const,
   config: ['settings', 'config'] as const,
   llm: ['settings', 'llm'] as const,
   chats: ['chats'] as const,
@@ -221,6 +223,9 @@ export const useLlm = () =>
 export const useProfileSuggestions = () =>
   useQuery({ queryKey: keys.profileSuggestions,
     queryFn: () => get<ProfileSuggestions>('/api/settings/profile/suggestions') });
+
+export const useLearnedProfile = () =>
+  useQuery({ queryKey: keys.learned, queryFn: () => get<LearnedProfile>('/api/settings/profile/learned') });
 
 export const useRuns = (kind: string) =>
   useQuery({

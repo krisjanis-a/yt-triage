@@ -115,8 +115,8 @@ def update_video(vid: str, body: dict = Body(...)):
             if body["status"] not in db.STATUSES:
                 raise HTTPException(400, "bad status")
             c.execute("UPDATE videos SET status=? WHERE id=?", (body["status"], vid))
-        if "user_rating" in body:  # 0-10 or '' / None = unrated; no triage effect yet
-            c.execute("UPDATE videos SET user_rating=? WHERE id=?", (parse_rating(body["user_rating"]), vid))
+        if "user_rating" in body:  # 0-10 or '' / None = unrated; the AI learns from it
+            db.set_video_rating(c, vid, parse_rating(body["user_rating"]))
         if "verdict" in body:  # manual override
             db.set_triage(c, vid, body["verdict"], body.get("score"), body.get("reason", "set by you"), None, "user")
         if "listenable" in body:  # your override: true / false, or '' / None = back to the channel default / AI guess
