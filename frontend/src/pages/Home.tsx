@@ -1,10 +1,10 @@
 // Home: a quick check-in. Picks to watch now, your watching this week/month, facts about it and what's waiting.
-// Fits the viewport on a desktop; the cards scroll inside themselves if they have to.
+// Cards are as tall as their content; the page scrolls when it doesn't fit.
 import { useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router';
 
 import { useHome } from '../api/queries';
-import type { HomeData, HomePicks, HomeTotals, VideoRow } from '../api/types';
+import type { HomeData, HomeHabit, HomePicks, HomeTotals, VideoRow } from '../api/types';
 import { Icon } from '../components/Icon';
 import { Async, Avatar, Score, useTitle } from '../components/ui';
 import { HelpTip } from '../guidance/HelpTip';
@@ -71,6 +71,7 @@ function Dashboard({ d, onShuffle, stale }: { d: HomeData; onShuffle: () => void
   return (
     <div className={`h-grid ${stale ? 'stale' : ''}`}>
       <Picks sections={d.picks} onShuffle={onShuffle} />
+      <Habits habits={d.habits ?? []} period={d.period} />
       <Stats d={d} />
       <div className="bottom">
       <section className="card facts" data-tour="home.facts">
@@ -165,18 +166,56 @@ function PickCard({ v, opened, onWatch }: { v: VideoRow; opened: boolean; onWatc
   );
 }
 
-function Delta({ now, before }: { now: number; before: number }) {
+/** Change against the period before. `lowerBetter`: a drop is green, a rise red; without it the change is plain. */
+function Delta({ now, before, lowerBetter }: { now: number; before: number; lowerBetter?: boolean }) {
   if (!before) return <span className="delta muted">no data before</span>;
   const p = Math.round(((now - before) / before) * 100);
-  if (Math.abs(p) < 3) return <span className="delta muted">≈ same as before</span>;
-  return <span className="delta muted">{p > 0 ? '▲' : '▼'} {Math.abs(p)}% vs before</span>;
+  const judged = lowerBetter !== undefined;
+  if (Math.abs(p) < (judged ? 10 : 3)) return <span className={`delta ${judged ? 't-same' : 'muted'}`}>≈ same as before</span>;
+  const tone = !judged ? 'muted' : (p < 0) === lowerBetter ? 't-good' : 't-bad';
+  return <span className={`delta ${tone}`}>{p > 0 ? '▲' : '▼'} {Math.abs(p)}% vs before</span>;
+}
+
+const TREND_WORD = { good: 'better', same: 'no change', bad: 'worse', none: '' } as const;
+
+/** Viewing-habit signals as tiles, colored by trend (green better, yellow same, red worse), each with a tip. */
+function Habits({ habits, period }: { habits: HomeHabit[]; period: string }) {
+  if (!habits.length) return null;
+  const count = (t: HomeHabit['trend']) => habits.filter((h) => h.trend === t).length;
+  return (
+    <section className="card habits" data-tour="home.habits">
+      <header>
+        <h2>Habits</h2>
+        <HelpTip id="home-habits" label="What do the habit colors mean?" />
+        <span className="tally small">
+          {(['good', 'same', 'bad'] as const).map((t) => count(t) > 0 && (
+            <span key={t} className={`t-${t}`}><span className="dot" />{count(t)} {TREND_WORD[t]}</span>
+          ))}
+        </span>
+      </header>
+      <ul>
+        {habits.map((h) => (
+          <li key={h.id} className={`t-${h.trend}`}>
+            <span className="lbl">{h.label}</span>
+            <span className="val">{h.value}</span>
+            <span className="was small">
+              {h.before !== null ? <>{h.trend !== 'none' && <b>{TREND_WORD[h.trend]}</b>} · {h.before} the {period} before</>
+                : <span className="muted">no trend yet</span>}
+            </span>
+            <p className="tip">{h.tip}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function Stats({ d }: { d: HomeData }) {
   const t = d.totals;
-  const tiles: [string, string, keyof HomeTotals | null, string][] = [
-    ['Videos watched', num(t.videos), 'videos', ''],
-    ['Watch time', `${t.hours.toFixed(t.hours < 10 ? 1 : 0)} h`, 'hours', ''],
+  // less watching counts as progress; channels are neither good nor bad
+  const tiles: [string, string, keyof HomeTotals | null, string, boolean?][] = [
+    ['Videos watched', num(t.videos), 'videos', '', true],
+    ['Watch time', `${t.hours.toFixed(t.hours < 10 ? 1 : 0)} h`, 'hours', '', true],
     ['Channels', num(t.channels), 'channels', ''],
     ['New to you', num(t.new_channels), null, 'channels never watched before'],
   ];
@@ -187,11 +226,11 @@ function Stats({ d }: { d: HomeData }) {
         <Link to={`/history?start=${d.start}`} className="small">History →</Link>
       </header>
       <div className="tiles">
-        {tiles.map(([label, value, key, note]) => (
+        {tiles.map(([label, value, key, note, lowerBetter]) => (
           <div className="tile" key={label}>
             <span className="lbl">{label}</span>
             <span className="val">{value}</span>
-            {key ? <Delta now={t[key] ?? 0} before={d.prev[key] ?? 0} /> : <span className="delta muted">{note}</span>}
+            {key ? <Delta now={t[key] ?? 0} before={d.prev[key] ?? 0} lowerBetter={lowerBetter} /> : <span className="delta muted">{note}</span>}
           </div>
         ))}
       </div>

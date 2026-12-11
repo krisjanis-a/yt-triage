@@ -628,5 +628,16 @@ export interface HomeData {
   top_channels: { id: string; title: string; n: number }[];
   library: { watch: number; watch_h: number; summary: number; untriaged: number; arrived: number };
   facts: HomeFact[];
+  habits: HomeHabit[];
   picks: HomePicks[];
+}
+
+/** One viewing-habit signal against the period before: good (green), same (yellow), bad (red), none (no trend). */
+export interface HomeHabit {
+  id: string;
+  label: string;
+  value: string;
+  before: string | null;
+  trend: 'good' | 'same' | 'bad' | 'none';
+  tip: string;
 }

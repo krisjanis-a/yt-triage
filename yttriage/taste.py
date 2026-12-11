@@ -362,12 +362,14 @@ class Examples:
 def agreement(conn) -> dict:
     """AI verdicts against your own ratings, counting only verdicts made before you rated (an AI that saw your rating
     would agree trivially; ratings from before the rating time was recorded count too).
+    `last_30_days` splits by triage time; `rated_last_30_days` / `rated_before` by rating time (dated ratings only).
     Rating 7-10 fits watch, 5-6 summary, 0-4 skip. A big miss: AI said skip and you rated 7+, or watch and you rated
     0-4."""
     rows = conn.execute(
-        """SELECT v.verdict, v.user_rating r, v.triaged_at >= ? recent FROM videos v
+        """SELECT v.verdict, v.user_rating r, v.triaged_at >= ? recent, v.user_rated_at >= ? rated_recent,
+                  v.user_rated_at < ? rated_older FROM videos v
            WHERE v.user_rating IS NOT NULL AND v.verdict IS NOT NULL AND v.triaged_by NOT IN ('rule', 'user')
-             AND (v.user_rated_at IS NULL OR v.triaged_at <= v.user_rated_at)""", (_since(30),)).fetchall()
+             AND (v.user_rated_at IS NULL OR v.triaged_at <= v.user_rated_at)""", (_since(30),) * 3).fetchall()
 
     def fits(v, r):
         return v == ("watch" if r >= 7 else "summary" if r >= 5 else "skip")
@@ -380,4 +382,7 @@ def agreement(conn) -> dict:
         return {"rated": n, "agree": sum(fits(x["verdict"], x["r"]) for x in rs),
                 "big_miss": sum(miss(x["verdict"], x["r"]) for x in rs)}
 
-    return {"all": stats(rows), "last_30_days": stats([x for x in rows if x["recent"]])}
+    return {"all": stats(rows), "last_30_days": stats([x for x in rows if x["recent"]]),
+            # by when you rated (ratings without a date left out), for a trend a re-triage can't inflate
+            "rated_last_30_days": stats([x for x in rows if x["rated_recent"]]),
+            "rated_before": stats([x for x in rows if x["rated_older"]])}

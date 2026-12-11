@@ -1,8 +1,7 @@
-/* Home page: scoped to .p-home. On a desktop the whole page fits the viewport; cards scroll inside if needed. */
+/* Home page: scoped to .p-home. Cards take the height of their content; when that's taller than the screen, the page scrolls. */
 main:has(> .p-home) { max-width:none; }  /* use the full width: the cards share it out */
 .p-home {
   display:flex; flex-direction:column; gap:12px;
-  max-height:calc(100vh - var(--mast) - 56px);  /* never taller than the screen; shorter when content is */
 
   .h-head { display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap; }
   .h-head h1 { margin:0; font-size:24px; letter-spacing:-.3px; }
@@ -13,8 +12,8 @@ main:has(> .p-home) { max-width:none; }  /* use the full width: the cards share 
 
   .h-grid { flex:1; min-height:0; display:grid; gap:12px;
             grid-template-columns:minmax(0, 1fr) minmax(300px, 380px);
-            grid-template-rows:minmax(0, 1fr) auto;
-            grid-template-areas:"picks stats" "bottom stats"; transition:opacity .15s; }
+            grid-template-rows:auto auto 1fr;
+            grid-template-areas:"picks stats" "habits stats" "bottom stats"; transition:opacity .15s; }
   .h-grid.stale { opacity:.6; }
   .card { margin:0; min-height:0; display:flex; flex-direction:column; }
   .card > header { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
@@ -29,7 +28,7 @@ main:has(> .p-home) { max-width:none; }  /* use the full width: the cards share 
   .picks .tabs button.on { background:var(--inv-bg); color:var(--inv-fg); }
   .picks header button.small { display:inline-flex; align-items:center; gap:4px; font-size:13px; flex:none; }
   .picks .hint { margin:0 0 10px; }
-  .pick-row { flex:1; min-height:0; display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:16px; align-items:start; }
+  .pick-row { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:16px; align-items:start; }
   .pick { min-width:0; min-height:0; display:flex; flex-direction:column; }
   .pick.dim { opacity:.55; }
   .pick .thumb { position:relative; flex:none; aspect-ratio:16/9; border-radius:10px; overflow:hidden; background:var(--raised); }
@@ -50,12 +49,11 @@ main:has(> .p-home) { max-width:none; }  /* use the full width: the cards share 
                     font-size:10px; color:#fff; }
   .pick .meta .ch { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .pick .why { margin:6px 0 0; font-size:12.5px; line-height:1.35; color:var(--muted); display:-webkit-box;
-               -webkit-line-clamp:5; -webkit-box-orient:vertical; overflow:hidden; flex:none; }
+               -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; flex:none; }
   .empty { margin:auto; }
 
   /* bottom row: facts + queue, side by side under the picks */
   .bottom { grid-area:bottom; min-height:0; display:grid; gap:12px; grid-template-columns:minmax(0, 1fr) minmax(240px, 300px); }
-  .facts, .queue { overflow:auto; }
   .facts ul { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:4px; }
   .facts li { padding:5px 10px; font-size:13px; background:var(--raised); border-radius:10px; line-height:1.4; }
   .facts li a { color:var(--fg); text-decoration:none; }
@@ -71,7 +69,7 @@ main:has(> .p-home) { max-width:none; }  /* use the full width: the cards share 
   .bottom .card > header { margin-bottom:4px; }
 
   /* stats column */
-  .stats { grid-area:stats; overflow:auto; }
+  .stats { grid-area:stats; }
   .tiles { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   .tile { background:var(--raised); border-radius:10px; padding:8px 10px; display:flex; flex-direction:column; min-width:0; }
   .tile .lbl { font-size:12px; color:var(--muted); }
@@ -85,6 +83,27 @@ main:has(> .p-home) { max-width:none; }  /* use the full width: the cards share 
   .daily .b span { width:100%; background:var(--accent); border-radius:4px 4px 0 0; opacity:.85; }
   .daily .b.on span, .daily .b:focus-visible span { opacity:1; box-shadow:0 0 0 2px var(--card), 0 0 0 3px var(--accent); }
   .daily .axis { display:flex; justify-content:space-between; margin-top:4px; }
+  /* trend colors: green = better, yellow = no change, red = worse */
+  .t-good { --tone:var(--watch); } .t-same { --tone:var(--summary); } .t-bad { --tone:var(--danger); }
+  .t-none { --tone:var(--line); }
+  .tile .delta.t-good, .tile .delta.t-same, .tile .delta.t-bad { color:var(--tone); font-weight:500; }
+
+  /* habits: one tile per signal, under the picks */
+  .habits { grid-area:habits; container-type:inline-size; }
+  .habits .tally { margin-left:auto; display:flex; gap:12px; color:var(--muted); }
+  .habits .tally > span { display:inline-flex; align-items:center; gap:5px; }
+  .habits .dot { width:8px; height:8px; border-radius:50%; background:var(--tone); }
+  .habits ul { margin:0; padding:0; list-style:none; display:grid; gap:8px;
+               grid-template-columns:repeat(3, minmax(0, 1fr)); }  /* 6 or 3 a row: never one left alone */
+  @container (min-width: 1050px) { .habits ul { grid-template-columns:repeat(6, minmax(0, 1fr)); } }
+  @container (max-width: 520px) { .habits ul { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+  .habits li { display:flex; flex-direction:column; min-width:0; padding:8px 10px; background:var(--raised);
+               border-radius:10px; border-top:3px solid var(--tone); }
+  .habits li .lbl { font-size:12px; color:var(--muted); }
+  .habits li .val { font-size:20px; font-weight:700; letter-spacing:-.3px; font-variant-numeric:tabular-nums; }
+  .habits li .was { color:var(--muted); }
+  .habits li .was b { color:var(--tone); font-weight:600; }
+  .habits li .tip { margin:4px 0 0; font-size:12px; line-height:1.35; }
   .top { margin:0; padding:0; list-style:none; counter-reset:t; }
   .top li { display:flex; gap:8px; padding:4px 0; counter-increment:t; }
   .top li::before { content:counter(t); width:14px; color:var(--muted); font-size:12px; }
@@ -97,8 +116,8 @@ main:has(> .p-home) { max-width:none; }  /* use the full width: the cards share 
   .p-home .pick-row { grid-template-columns:repeat(3, minmax(0, 1fr)); }
   .p-home .pick:nth-child(n+4) { display:none; }
 }
-@media (max-width: 960px), (max-height: 640px) {
-  .p-home { max-height:none; }
-  .p-home .h-grid { grid-template-columns:1fr; grid-template-rows:none; grid-template-areas:"picks" "stats" "bottom"; }
+@media (max-width: 960px) {
+  .p-home .h-grid { grid-template-columns:1fr; grid-template-rows:none;
+                    grid-template-areas:"picks" "habits" "stats" "bottom"; }
   .p-home .bottom { grid-template-columns:1fr; }
 }

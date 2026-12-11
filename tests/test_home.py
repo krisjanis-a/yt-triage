@@ -57,3 +57,21 @@ def test_seed_decides_the_mix(tc):
     get = lambda s: [r["id"] for r in tc.get("/api/home", params={"seed": s}).json()["picks"][0]["rows"]]  # noqa: E731
     assert get(5) == get(5)
     assert any(get(5) != get(s) for s in range(6, 12))
+
+
+def test_trend_colors():
+    assert home._trend(.1, .3, .03) == "good"
+    assert home._trend(.3, .1, .03) == "bad"
+    assert home._trend(.31, .3, .03) == "same"
+    assert home._trend(.8, .5, .05, lower_better=False) == "good"
+    assert home._trend(None, .5, .05) == "none"
+
+
+def test_habits(tc):
+    d = tc.get("/api/home", params={"period": "week"}).json()
+    by = {h["id"]: h for h in d["habits"]}
+    # 10 watches this week, none the week before: time shows with no trend, shares need both periods
+    assert by["time"]["trend"] == "none" and by["time"]["before"] is None
+    assert by["late"]["trend"] == "none"
+    assert all(h["tip"] for h in d["habits"])
+    assert "ai" not in by  # no ratings yet

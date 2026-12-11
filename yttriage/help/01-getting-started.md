@@ -26,12 +26,14 @@ nothing on your YouTube account changes unless you approve it.
 
 ## What is on the Home page?
 <!-- id: home; pages: / -->
-A quick check-in, sized to fit one screen:
+A quick check-in:
 
 - **Picks**: five Watch videos to start with. The tabs switch between **Top picks**, **Under 15 min**, **This week**,
   **Channels you love** (rated 8 or higher) and two topics from your queue. Hover a thumbnail and press ▶ to watch.
 - **Your week / month**: videos watched, watch time, channels and channels new to you, compared with the period
   before, plus hours per day and your most watched channels. **Last 7 days / Last 30 days** switches the period.
+  Fewer videos and less watch time show green, more show red.
+- **Habits**: whether your viewing is getting better, one tile per signal, with a tip.
 - **Noticed**: a few facts about your viewing.
 - **Waiting for you**: how many videos are open per verdict; click one to open that part of the **Feed**.
 
@@ -45,10 +47,25 @@ changes by itself every 4 hours; **Shuffle** draws a new one right away. A video
 
 ## Where do the Home facts come from?
 <!-- id: home-facts; pages: / -->
-They are counted from your watch history and library, with no AI involved: trends against the period before (up to the same time of day), your
-busiest hour and day, new channels, rewatches, Shorts, videos you watched that the AI marked Skip, and so on. Only
+They are counted from your watch history and library, with no AI involved: your busiest hour and day, new channels,
+rewatches, video length, topics and so on (time, late nights, Shorts and Skip videos are under **Habits**). Only
 facts the numbers support are shown, four at a time, and they rotate with the picks. Watch time uses the same
 estimate as **History**. Facts need watch history: import it on the **History** page.
+
+## What do the Home habit colors mean?
+<!-- id: home-habits; pages: / -->
+**Habits** checks whether your viewing is getting better: less time, and better time. Each tile compares this period
+with the one before (up to the same time of day): **green** is better, **yellow** is about the same, **red** is worse,
+and grey means there is not enough data to compare yet. Each comes with a tip.
+
+- **Watch time**: less is better.
+- **After midnight**, **Shorts**, **Left early** (opened but left before 25%) and **Watched Skip videos**: a smaller
+  share is better.
+- **AI agrees with you**: how often the AI's verdict fits your rating (7–10 Watch, 5–6 Summary, 0–4 Skip). The trend
+  compares what you rated in the last 30 days with what you rated before, so re-triaging old videos doesn't count as
+  progress. It needs at least 10 rated videos on each side.
+
+A high share of Watch verdicts is not a bad sign, so it isn't colored.
 
 ## What should I set up first?
 <!-- id: first-steps; pages: / /settings /channels /playlists -->

@@ -37,7 +37,7 @@ export const CHAPTERS: Chapter[] = [
     }],
   },
   {
-    id: 'home', title: 'Home', version: 1,
+    id: 'home', title: 'Home', version: 2,
     summary: 'Picks to watch now, your viewing stats and what is waiting.',
     segments: [{
       url: () => '/', match: exact('/'),
@@ -47,7 +47,9 @@ export const CHAPTERS: Chapter[] = [
         { anchor: 'home.shuffle', title: 'Shuffle', side: 'bottom', align: 'end',
           body: 'The picks are drawn at random from your best Watch videos and change every 4 hours. Shuffle draws a new mix now.' },
         { anchor: 'home.stats', title: 'Your week', side: 'left',
-          body: 'What you watched, how long, and how that compares with the period before. Hover a bar for that day.' },
+          body: 'What you watched, how long, and how that compares with the period before: green when you watched less, red when more. Hover a bar for that day.' },
+        { anchor: 'home.habits', title: 'Habits', side: 'top', optional: true,
+          body: 'Is your viewing getting better? Each tile is green (better), yellow (no change) or red (worse) against the period before, with a tip.' },
         { anchor: 'home.period', title: 'Week or month', side: 'bottom', align: 'end',
           body: 'Switch the stats and facts between the last 7 and the last 30 days.' },
         { anchor: 'home.facts', title: 'Noticed', side: 'top',
