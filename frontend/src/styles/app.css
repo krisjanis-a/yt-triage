@@ -1,6 +1,5 @@
 /* app page — scoped to .p-app (native CSS nesting) */
 .p-app {
-  .crumb { font-size:13px; margin-bottom:12px; } .crumb a { text-decoration:none; }
   .apphead { display:flex; gap:16px; align-items:center; margin-bottom:14px; }
   .apphead .ico { width:64px; height:64px; border-radius:16px; display:grid; place-items:center; flex:none;
                   background:var(--card); border:1px solid var(--line); }

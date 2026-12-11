@@ -136,7 +136,6 @@ function ProfileEditor({ saved }: { saved: string }) {
 
   return (
     <div className="p-settings">
-      <div className="crumb"><Link to="/settings">← Settings</Link></div>
       <div className="page-h">
         <h1>Interest profile <HelpTip id="profile" label="How is the profile used?" /></h1>
         <span className="sub">The triage AI reads this for every batch of videos.</span>

@@ -1,6 +1,5 @@
 /* curate page — scoped to .p-curate (native CSS nesting) */
 .p-curate {
-  .crumb { font-size:13px; margin-bottom:12px; } .crumb a { text-decoration:none; }
   h1 { font-size:20px; margin:0 0 4px; }
   .tabs { display:flex; gap:6px; margin:14px 0 12px; }
   .tabs a { padding:6px 14px; border-radius:8px; text-decoration:none; color:var(--fg); background:var(--raised); font-weight:500; }

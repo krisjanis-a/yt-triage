@@ -1,6 +1,5 @@
 /* playlist browser — reuses the .p-playlists grid and covers; scoped to .p-plbrowse */
 .p-plbrowse {
-  .crumb { font-size:13px; margin-bottom:8px; } .crumb a { text-decoration:none; }
   .page-h { align-items:center; }
   .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; position:sticky; top:0; z-index:3; padding:8px 0;
          background:var(--bg); }

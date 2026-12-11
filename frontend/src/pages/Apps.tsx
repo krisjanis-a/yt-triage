@@ -60,7 +60,6 @@ export function AppPage() {
   useTitle(q.data?.app.title);
   return (
     <div className="p-app">
-      <div className="crumb"><Link to="/apps">← Apps</Link></div>
       <Async q={q}>
         {(d) => d.app.href  // an app with its own page (the curator)
           ? <Navigate to={d.app.href} replace />
@@ -232,7 +231,6 @@ export function OutputsPage() {
   const q = useOutputs();
   return (
     <>
-      <div className="crumb"><Link to="/apps">← Apps</Link></div>
       <div className="card">
         <strong>Outputs</strong> <span className="muted small">documents saved by mini-apps, chat and MCP</span>
         <Async q={q}>
@@ -281,9 +279,6 @@ export function OutputPage() {
     <Async q={q}>
       {(o) => (
         <>
-          <div className="crumb">
-            {o.app_title ? <Link to={`/apps/${o.app}`}>← {o.app_title}</Link> : <Link to="/outputs">← Outputs</Link>}
-          </div>
           <div className="card">
             <div className="bar">
               <h2 style={{ margin: 0 }}>{o.title}</h2>

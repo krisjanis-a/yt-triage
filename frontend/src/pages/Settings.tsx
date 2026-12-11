@@ -442,7 +442,6 @@ export function RunsPage() {
   const q = useRuns(kind);
   return (
     <div className="p-settings">
-      <div className="crumb"><Link to="/settings">← Settings</Link></div>
       <div className="page-h">
         <h1>Runs</h1>
         <span className="sub">Background jobs: subscription checks, triage, imports and syncs.</span>

@@ -12,6 +12,7 @@ import { GuidanceProvider, useGuidance } from '../guidance/GuidanceProvider';
 import { HelpPanel } from '../guidance/HelpPanel';
 import { Activity } from './Activity';
 import { DialogHost } from './DialogHost';
+import { PageNav } from './PageNav';
 import { Icon, type IconName } from './Icon';
 import { Toaster } from './Toaster';
 
@@ -47,6 +48,7 @@ export function Layout() {
             {st?.ai_forced && ' Forced by YTTRIAGE_AI_OFF.'}
           </div>
           <main>
+            <PageNav />
             <Outlet />
           </main>
         </div>

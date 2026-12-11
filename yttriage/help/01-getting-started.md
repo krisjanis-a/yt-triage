@@ -20,6 +20,9 @@ nothing on your YouTube account changes unless you approve it.
 - **Top bar**: search, the **Activity** list of running jobs, **Check now** and the **AI on / AI OFF** switch.
 - **Left menu**: Home, then Feed, Channels, Playlists and History (your library), then Apps, Chat, Help and Settings.
 - The **?** button in the top bar opens help for the page you are on.
+- Above each page title: **‹ Back** and **Forward ›**, named after the page they lead to. They follow your path in
+  this tab, like the browser's buttons, but skip filter and search changes on the same page. Opened a page directly?
+  **‹ Back** then leads up to its section (for example **Playlists** from the playlist browser).
 
 ## What is on the Home page?
 <!-- id: home; pages: / -->

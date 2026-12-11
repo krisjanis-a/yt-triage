@@ -22,7 +22,6 @@ export function PlaylistBrowserPage() {
   const pls = usePlaylists();
   return (
     <div className="p-playlists p-plbrowse">
-      <div className="crumb"><Link to="/apps">← Apps</Link> · <Link to="/playlists">Playlists</Link></div>
       {lib.error ? (
         <div className="empty err">
           {(lib.error as Error).message}

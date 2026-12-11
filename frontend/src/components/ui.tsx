@@ -3,11 +3,15 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { Verdict } from '../api/types';
 import { avatarColor, scoreTier } from '../lib/format';
+import { useLocation } from 'react-router';
+import { rememberTitle } from '../lib/navTrail';
 
 export function useTitle(title: string | undefined) {
+  const { pathname, search } = useLocation();
   useEffect(() => {
     document.title = title ? `${title} · yt-triage` : 'yt-triage';
-  }, [title]);
+    if (title) rememberTitle(pathname + search, title); // names this page in the Back / Forward bar
+  }, [title, pathname, search]);
 }
 
 export const Spinner = ({ inline }: { inline?: boolean }) => (
@@ -108,3 +112,4 @@ export function Dots({ children }: { children: ReactNode[] }) {
     </>
   );
 }
+

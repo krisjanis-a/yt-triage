@@ -2,7 +2,6 @@
 // every read, so they apply without a restart; config.toml itself is never written. Reset returns to the file's value.
 // The AI provider is a choice between fixed presets (keys from .env); model fields list what that provider offers.
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
 
 import { get, post } from '../api/client';
 import { keys, queryClient, useAction, useConfig, useLlm } from '../api/queries';
@@ -109,7 +108,6 @@ function ConfigEditor({ d }: { d: ConfigData }) {
 
   return (
     <div className="p-settings">
-      <div className="crumb"><Link to="/settings">← Settings</Link></div>
       <div className="page-h">
         <h1>Configuration <HelpTip id="config" label="How do app changes and config.toml work together?" /></h1>
         <span className="sub">

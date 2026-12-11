@@ -25,7 +25,6 @@ export function CuratePage() {
   const sum = useCurateSummary();
   return (
     <div className="p-curate">
-      <div className="crumb"><Link to="/apps">← Apps</Link></div>
       <h1>Watch Later curator</h1>
       {sum.data && <Head s={sum.data} />}
       <nav className="tabs" data-tour="curate.tabs">
