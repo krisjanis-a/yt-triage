@@ -2,6 +2,7 @@
 Quota: videos.list = 1 unit per call of up to 50 ids, commentThreads.list = 1 unit, channels.list = 1 unit.
 Default quota is 10,000 units/day."""
 import re
+import time
 
 import httpx
 
@@ -12,8 +13,28 @@ class QuotaError(RuntimeError):
     pass
 
 
+RETRY_STATUS = (499, 500, 502, 503, 504)  # Google's 499 is a cancelled request on its side: transient, like the 5xx
+RETRY_WAITS = (2, 5)  # seconds before the 2nd and 3rd try
+
+
+def _request(client: httpx.Client, url: str, **kw) -> httpx.Response:
+    """GET with two retries on transient failures (Google 499/5xx, network errors), so one hiccup in a paged
+    listing doesn't fail the whole job."""
+    for wait in (*RETRY_WAITS, None):
+        try:
+            r = client.get(url, timeout=20, **kw)
+        except httpx.TransportError:
+            if wait is None:
+                raise
+        else:
+            if r.status_code not in RETRY_STATUS or wait is None:
+                return r
+        time.sleep(wait)
+    raise AssertionError("unreachable")
+
+
 def _get(client: httpx.Client, key: str, endpoint: str, **params) -> dict:
-    r = client.get(BASE + endpoint, params={**params, "key": key}, timeout=20)
+    r = _request(client, BASE + endpoint, params={**params, "key": key})
     if r.status_code == 403:
         reason = ""
         try:
@@ -95,7 +116,7 @@ def channel_thumbs(client: httpx.Client, key: str, ids: list[str]) -> dict[str, 
 # ── signed-in calls (OAuth bearer token, youtube.readonly) ──
 
 def _get_oauth(client: httpx.Client, token: str, endpoint: str, **params) -> dict:
-    r = client.get(BASE + endpoint, params=params, headers={"Authorization": f"Bearer {token}"}, timeout=20)
+    r = _request(client, BASE + endpoint, params=params, headers={"Authorization": f"Bearer {token}"})
     if r.status_code in (401, 403):
         try:
             err = r.json()["error"]
