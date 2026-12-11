@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { post, upload } from '../api/client';
 import { keys, queryClient, useHistory } from '../api/queries';
 import type { HistoryData, HistoryDay, HistoryExport, HistoryRow, HistoryRows, WatchTotals } from '../api/types';
+import { HelpTip } from '../guidance/HelpTip';
 import { AssumeSelect } from '../components/AssumeSelect';
 import { CommentButton } from '../components/CommentBox';
 import { LayoutToggle } from '../components/LayoutToggle';
@@ -406,7 +407,7 @@ function ExportBox({ e, job }: { e: HistoryExport; job: (path: string) => Promis
             {e.pending_since ? 'Check export now' : 'Export now'}
           </button>}
       <button className="ghost" onClick={() => void disconnect()}>Disconnect</button>
-      <p className="muted small">Shares the Google app “yt-triage” with the subscription sync (Channels): removing the app in your Google account ends both.</p>
+      <HelpTip id="google-reconnect" label="Shares the Google app with the subscription sync" />
     </div>
   );
 }

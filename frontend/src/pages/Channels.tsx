@@ -164,7 +164,7 @@ function Account({ d }: { d: ChannelsData }) {
             ? <a className="btn primary" href="/oauth/start">Reconnect</a>
             : <button className="primary" disabled={sync.isPending} onClick={() => sync.mutate()}>Sync now</button>}
           <button className="ghost" onClick={() => void disconnect()}>Disconnect</button>
-          <p className="muted small shared">Shares the Google app “yt-triage” with the history export (History page): removing the app in your Google account ends both.</p>
+          <HelpTip id="google-reconnect" label="Shares the Google app with the history export" />
         </>
       ) : (
         <>

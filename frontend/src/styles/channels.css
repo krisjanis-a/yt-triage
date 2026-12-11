@@ -10,7 +10,6 @@
   .acct .dot.on { background:var(--watch); box-shadow:0 0 0 4px color-mix(in srgb, var(--watch) 25%, transparent); }
   .acct .dot.bad { background:var(--danger); }
   .acct .who { flex:1; min-width:240px; }
-  .acct .shared { flex-basis:100%; margin:0; }
   details.setup { margin-top:10px; flex-basis:100%; }
   details.setup summary { cursor:pointer; color:var(--accent); font-size:12.5px; }
   details.setup ol { margin:6px 0 0; padding-left:20px; font-size:12.5px; line-height:1.7; }
