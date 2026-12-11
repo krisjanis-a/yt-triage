@@ -6,6 +6,7 @@ Your interest profile, what the AI may do, what it costs and how to stop it.
 <!-- id: profile; pages: /settings/profile /settings -->
 The text the triage AI reads with every batch of videos. It has four parts:
 - **About me**: context the AI can't see in the videos: what you do, what you are learning, how much time you have.
+  It shows as text (long text folds; **Show more** opens it); press **Edit** or click the text to change it.
 - **Watch**, **Summary is enough**, **Skip**: rules that push matching videos towards that verdict.
 
 Be concrete: name topics, formats and creators. Edit with the **Editor** or as **Markdown**; **Ctrl + S** saves.
@@ -18,7 +19,7 @@ videos.
 
 ## What has the AI learned about me?
 <!-- id: learned-profile; pages: /settings/profile -->
-**What the AI learned** on the profile page is a short summary the AI writes from what you do: your video and
+The **AI learned** tab beside your interest profile is a short summary the AI writes from what you do: your video and
 channel ratings, your comments, your playlists, Watch Later and how far you get into the videos you open. Triage reads
 it next to your profile; where the two disagree, your profile wins. To correct it, add a rule to your profile.
 - It updates by itself before triage, at most once a day and only after your data changed. **Update now** runs it
@@ -32,7 +33,8 @@ Turn it off under **Configure → Learn from your ratings, comments and playlist
 
 ## What are profile suggestions?
 <!-- id: profile-suggestions; pages: /settings/profile -->
-The AI reads your watch history, ratings, comments and Feed and suggests changes to your rules: add, move or remove a rule,
+The **Suggestions** tab beside your interest profile (it opens first when there are any) is where the AI reads your
+watch history, ratings, comments and Feed and suggests changes to your rules: add, move or remove a rule,
 or a question with answer buttons. Press the button to apply it, or **Dismiss**. One LLM call (summary model) per
 refresh.
 

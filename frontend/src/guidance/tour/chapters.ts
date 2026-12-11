@@ -168,7 +168,7 @@ export const CHAPTERS: Chapter[] = [
     ],
   },
   {
-    id: 'settings', title: 'Settings & profile', version: 2,
+    id: 'settings', title: 'Settings & profile', version: 3,
     summary: 'The overview, your interest profile and AI costs.',
     segments: [
       {
@@ -185,10 +185,10 @@ export const CHAPTERS: Chapter[] = [
         steps: [
           { anchor: 'profile.editor', title: 'Interest profile', side: 'top',
             body: 'The AI reads this for every batch of videos. Be concrete: name topics, formats and creators under Watch, Summary is enough and Skip.' },
-          { anchor: 'profile.learned', title: 'What the AI learned', side: 'left', optional: true,
-            body: 'A summary the AI builds from your ratings, comments, playlists and viewing. Triage reads it next to your profile; your rules win where they disagree.' },
-          { anchor: 'profile.suggestions', title: 'Suggestions', side: 'left', optional: true,
-            body: 'The AI reads your history and ratings and suggests rules. Add the ones you agree with.' },
+          { anchor: 'profile.learned', title: 'What the AI learned', side: 'bottom', optional: true,
+            body: 'Open this tab for a summary the AI builds from your ratings, comments, playlists and viewing. Triage reads it next to your profile; your rules win where they disagree.' },
+          { anchor: 'profile.suggestions', title: 'Suggestions', side: 'bottom', optional: true,
+            body: 'In this tab the AI reads your history and ratings and suggests rules. Add the ones you agree with.' },
         ],
       },
     ],

@@ -1,7 +1,7 @@
 // Interest profile editor: three buckets of rules plus "About me", saved as the Markdown the triage AI reads.
 // A Markdown tab edits the same text directly. The suggestions panel proposes edits from the library; applying one
 // only changes the draft, so nothing reaches triage until Save.
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { Link } from 'react-router';
 
 import { post } from '../api/client';
@@ -53,7 +53,11 @@ function ProfileEditor({ saved }: { saved: string }) {
   const [model, setModel] = useState<ProfileModel>(() => parse(saved));
   const [raw, setRaw] = useState(saved);
   const [flash, setFlash] = useState<string | null>(null);
-  const current = mode === 'md' ? raw : serialize(model);
+  // side panel: open suggestions first when there are any, else what the AI learned
+  const nSugg = useProfileSuggestions().data?.items.length ?? 0;
+  const [pickedTab, setTab] = useState<'sugg' | 'learned' | 'tips' | null>(null);
+  const tab = pickedTab ?? (nSugg > 0 ? 'sugg' : 'learned');
+  const current =mode === 'md' ? raw : serialize(model);
   const dirty = useMemo(() => normalize(current) !== normalize(saved), [current, saved]);
   // which sections differ from the saved profile (editor mode only; the Markdown tab has no sections)
   const savedModel = useMemo(() => parse(saved), [saved]);
@@ -161,12 +165,8 @@ function ProfileEditor({ saved }: { saved: string }) {
             aria-label="Interest profile (Markdown)" />
         ) : (
           <div className="pf" data-tour="profile.editor">
-            <section className={`pf-card pf-about${flash === 'about' ? ' flash' : ''}${edited.about ? ' edited' : ''}`}>
-              <header><h3>About me</h3>{edited.about && <EditedTag />}<span className="muted small">optional</span></header>
-              <p className="pf-hint">Context the AI cannot see in the videos: what you do, what you are learning, how much time you have.</p>
-              <textarea rows={3} value={model.about} placeholder={ABOUT_PLACEHOLDER}
-                onChange={(e) => setModel((m) => ({ ...m, about: e.target.value }))} aria-label="About me" />
-            </section>
+            <AboutCard value={model.about} flash={flash === 'about'} edited={edited.about}
+              onChange={(about) => setModel((m) => ({ ...m, about }))} />
             {BUCKETS.map((b) => (
               <BucketCard key={b} b={b} k={model.buckets[b]} flash={flash} edited={edited[b]}
                 onChange={(fn) => setBucket(b, fn)} onMove={moveRule} />
@@ -181,20 +181,34 @@ function ProfileEditor({ saved }: { saved: string }) {
             )}
           </div>
         )}
-        <aside>
-          <LearnedPanel />
-          <SuggestionsPanel onApply={applyOne} />
-          <section className="panel-card tips">
-            <header><h3>How it is used</h3></header>
-            <ul className="small">
-              <li>Sent word for word to the triage AI with every batch.</li>
-              <li>Be concrete: name topics, formats and creators.</li>
-              <li>Channel ratings are added on their own; no need to list channels you rated.</li>
-              <li>Where <b>What the AI learned</b> disagrees with these rules, your rules win.</li>
-              <li>Drag rules between sections, or use the arrows. <kbd>Ctrl</kbd> + <kbd>S</kbd> saves.</li>
-            </ul>
-          </section>
-          <section className="panel-card">
+        <aside className="pf-side">
+          <div className="seg pf-tabs" role="tablist" aria-label="Side panel">
+            <button role="tab" aria-selected={tab === 'sugg'} className={tab === 'sugg' ? 'primary' : ''}
+              data-tour="profile.suggestions" onClick={() => setTab('sugg')}>
+              Suggestions{nSugg > 0 && <span className="pf-tab-n">{nSugg}</span>}
+            </button>
+            <button role="tab" aria-selected={tab === 'learned'} className={tab === 'learned' ? 'primary' : ''}
+              data-tour="profile.learned" onClick={() => setTab('learned')}>AI learned</button>
+            <button role="tab" aria-selected={tab === 'tips'} className={tab === 'tips' ? 'primary' : ''}
+              onClick={() => setTab('tips')}>Tips</button>
+          </div>
+          <div className="pf-side-body" role="tabpanel">
+            {tab === 'sugg' ? <SuggestionsPanel onApply={applyOne} />
+              : tab === 'learned' ? <LearnedPanel />
+                : (
+                  <section className="panel-card tips">
+                    <header><h3>How it is used</h3></header>
+                    <ul className="small">
+                      <li>Sent word for word to the triage AI with every batch.</li>
+                      <li>Be concrete: name topics, formats and creators.</li>
+                      <li>Channel ratings are added on their own; no need to list channels you rated.</li>
+                      <li>Where <b>AI learned</b> disagrees with these rules, your rules win.</li>
+                      <li>Drag rules between sections, or use the arrows. <kbd>Ctrl</kbd> + <kbd>S</kbd> saves.</li>
+                    </ul>
+                  </section>
+                )}
+          </div>
+          <section className="panel-card pf-retriage">
             <header><h3>Apply to existing videos</h3></header>
             <p className="muted small">New videos use the saved profile automatically. To re-judge the current queue:</p>
             <button disabled={dirty} title={dirty ? 'Save the profile first' : undefined} onClick={() => void retriage()}>
@@ -210,6 +224,50 @@ function ProfileEditor({ saved }: { saved: string }) {
 // ── one bucket ──
 
 const drag: { current: Drag } = { current: null };  // the rule being dragged (one drag at a time, page-wide)
+
+// ── about me: read view (clamped, Show more) until you press Edit ──
+
+const ABOUT_LINES = 10;
+
+function AboutCard({ value, flash, edited, onChange }: {
+  value: string; flash: boolean; edited: boolean; onChange: (v: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [more, setMore] = useState(false);
+  const lines = value.split('\n').length;
+  const showEditor = editing || !value.trim();
+  const textRef = useRef<HTMLDivElement>(null);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {  // Show more only when the text really is cut off
+    const el = textRef.current;
+    if (el && !more) setLong(el.scrollHeight > el.clientHeight + 2);
+  }, [value, showEditor, more]);
+  return (
+    <section className={`pf-card pf-about${flash ? ' flash' : ''}${edited ? ' edited' : ''}`}>
+      <header>
+        <h3>About me</h3>{edited && <EditedTag />}
+        <span className="muted small">optional</span>
+        {value.trim() && (
+          <button className="ghost small" onClick={() => setEditing((e) => !e)}>{editing ? 'Done' : 'Edit'}</button>
+        )}
+      </header>
+      <p className="pf-hint">Context the AI cannot see in the videos: what you do, what you are learning, how much time you have.</p>
+      {showEditor ? (
+        <textarea rows={Math.min(30, Math.max(6, lines + 1))} value={value} placeholder={ABOUT_PLACEHOLDER}
+          autoFocus={editing} onChange={(e) => onChange(e.target.value)} aria-label="About me" />
+      ) : (
+        <>
+          <div ref={textRef} className={`pf-about-text${more ? '' : ' clamp'}${long && !more ? ' cut' : ''}`}
+            style={{ '--lines': ABOUT_LINES } as CSSProperties}
+            title="Click to edit" onClick={() => setEditing(true)}>{value}</div>
+          {long && (
+            <button className="ghost small pf-more" onClick={() => setMore((m) => !m)}>{more ? 'Show less' : 'Show more'}</button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 
 const EditedTag = () => <span className="edited-tag" title="Changed since the last save">Edited</span>;
 
@@ -320,7 +378,7 @@ function LearnedPanel() {
   const a = d?.agreement.all;
 
   return (
-    <section className="panel-card learned" data-tour="profile.learned">
+    <section className="panel-card learned">
       <header>
         <h3>What the AI learned</h3>
         <HelpTip id="learned-profile" />
@@ -395,7 +453,7 @@ function SuggestionsPanel({ onApply }: { onApply: (s: ProfileSuggestion, option?
   const evidence = d ? EVIDENCE.filter(([k]) => d.evidence[k]).map(([k, l]) => `${num(d.evidence[k])} ${l}`) : [];
 
   return (
-    <section className="panel-card sugg" data-tour="profile.suggestions">
+    <section className="panel-card sugg">
       <header>
         <h3>Suggestions</h3>
         {d?.generated_at && !running && <span className="muted small">{ago(d.generated_at)}</span>}
