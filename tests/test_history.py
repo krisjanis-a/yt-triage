@@ -308,3 +308,18 @@ def test_watch_assume_endpoint(tmp_path, monkeypatch):
     tc = TestClient(app)
     assert tc.post("/api/settings/watch-assume", json={"mode": "full"}).json()["pct"] == 100
     assert tc.post("/api/settings/watch-assume", json={"mode": "bogus"}).status_code == 400
+
+
+def test_importing_a_playlist_marks_videos_from_history_watched(tmp_path, monkeypatch):
+    from yttriage.config import load_config
+    from yttriage.youtube import ytdlp
+    c = db.connect(tmp_path / "p.db")
+    c.execute("INSERT INTO watch_history(video_id, watched_at, title, origin, imported_at)"
+              " VALUES('seen1', '2024-05-01T10:00:00+00:00', 'S', 'takeout', 'x')")
+    c.commit()
+    monkeypatch.setattr(ytdlp, "playlist", lambda url, cookies: {"id": "PL1", "title": "Concerts", "entries": [
+        {"id": "seen1", "title": "S"}, {"id": "fresh1", "title": "F"}]})
+    out = core.import_playlist(c, load_config(), "https://www.youtube.com/playlist?list=PL1")
+    assert out["watched"] == 1
+    rows = dict(c.execute("SELECT id, watched_at FROM videos").fetchall())
+    assert rows == {"seen1": "2024-05-01T10:00:00+00:00", "fresh1": None}

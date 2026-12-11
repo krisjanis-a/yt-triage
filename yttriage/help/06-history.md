@@ -16,7 +16,8 @@ Three sources, use any of them (under **Sources & indexing** on the History page
   "seen <date>", the time the sync first saw them. It also reads how far you got in each (YouTube's progress bar).
   An export or Takeout import later replaces those with the exact time.
 
-History is not added to the triage queue, so it costs nothing. Videos already in yt-triage get marked watched.
+History is not added to the triage queue, so it costs nothing. Videos already in yt-triage get marked watched,
+and so do videos from a playlist you import later if they are in your history.
 
 ## What is the difference between Text and Meaning search?
 <!-- id: history-search; pages: /history -->

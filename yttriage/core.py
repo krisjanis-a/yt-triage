@@ -163,8 +163,9 @@ def import_playlist(conn, cfg: dict, url: str) -> dict:
                     ON CONFLICT(id) DO UPDATE SET title=excluded.title, url=excluded.url,
                     item_count=excluded.item_count, imported_at=excluded.imported_at""",
                  (pid, title, url, len(seen), db.now()))
+    marked = _mark_watched(conn)  # videos already in your watch history count as watched right away
     conn.commit()
-    return {"playlist": pid, "title": title, "items": len(seen), "new": new, "removed": len(stale)}
+    return {"playlist": pid, "title": title, "items": len(seen), "new": new, "removed": len(stale), "watched": marked}
 
 
 # ── watch history (Takeout import + yt-dlp sync; the Data API has no access to history) ──
