@@ -108,4 +108,5 @@ yourself. On *Not triaged*, press **Triage now**.
 <!-- id: rule-skip; pages: /feed /video/ -->
 Some videos are decided by rule, for free, before the AI: Shorts (`skip_shorts`), videos outside the length limits
 (`min_duration_s` / `max_duration_s`) and channels you rated **0**. Channels rated **10** go straight to Watch.
-The reason then says which rule fired.
+The reason then says which rule fired. With `skip_shorts` on, new uploads are read from each channel's Videos tab
+feed, which has no Shorts, so channels that post many Shorts can't crowd their real videos out of a check.

@@ -116,7 +116,7 @@ def poll_subscriptions(conn, cfg: dict) -> dict:
     with http() as c:
         for ch in channels:
             try:
-                title, entries = rss.fetch_channel(c, ch["id"])
+                title, entries = rss.fetch_channel(c, ch["id"], long_only=bool(cfg["triage"]["skip_shorts"]))
             except (httpx.HTTPError, ET.ParseError) as e:
                 errors += 1
                 conn.execute("UPDATE channels SET last_polled=?, last_error=? WHERE id=?",
